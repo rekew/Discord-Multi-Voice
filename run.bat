@@ -12,17 +12,22 @@ REM 1. Check Python
 python --version >nul 2>&1
 if errorlevel 1 goto :no_python
 
-REM 2. Create venv on first run
-if exist ".venv\Scripts\python.exe" goto :venv_ready
+REM 2. Create venv and install libraries until an install has fully succeeded.
+REM    .venv\.installed is only written after pip succeeds, so a failed or
+REM    interrupted install is retried on the next run instead of skipped.
+if exist ".venv\.installed" goto :venv_ready
 
+if exist ".venv\Scripts\python.exe" goto :install
 echo [INFO] Dang tao moi truong ao .venv ...
 python -m venv .venv
 if errorlevel 1 goto :venv_failed
 
-echo [INFO] Dang cai dat thu vien - lan dau, vui long doi...
+:install
+echo [INFO] Dang cai dat thu vien, vui long doi...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :pip_failed
+echo ok> ".venv\.installed"
 goto :run
 
 :venv_ready
@@ -49,6 +54,7 @@ pause
 exit /b 1
 
 :pip_failed
-echo [ERROR] Cai dat thu vien that bai. Xoa thu muc .venv roi chay lai run.bat.
+echo [ERROR] Cai dat thu vien that bai. Tat VPN/proxy roi chay lai run.bat.
+echo [ERROR] Library install failed. Turn off VPN/proxy and run run.bat again.
 pause
 exit /b 1
