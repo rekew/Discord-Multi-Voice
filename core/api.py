@@ -514,7 +514,9 @@ async def audio_tts(body: TtsBody) -> dict[str, Any]:
     try:
         path = await synthesize_tts(body.text, body.voice, body.language)
     except (RuntimeError, asyncio.TimeoutError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc) or "TTS thất bại") from exc
+        detail = str(exc) or "TTS thất bại"
+        app_logger.error("TTS thất bại: %s", detail)
+        raise HTTPException(status_code=400, detail=detail) from exc
     played, targets = await bot_manager.play_audio(body.bot_id or None, path, body.volume)
     return _audio_result(played, targets, path)
 

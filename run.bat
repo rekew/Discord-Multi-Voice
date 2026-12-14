@@ -12,10 +12,11 @@ REM 1. Check Python
 python --version >nul 2>&1
 if errorlevel 1 goto :no_python
 
-REM 2. Create venv and install libraries until an install has fully succeeded.
-REM    .venv\.installed is only written after pip succeeds, so a failed or
-REM    interrupted install is retried on the next run instead of skipped.
-if exist ".venv\.installed" goto :venv_ready
+REM 2. Create venv and install libraries. After pip succeeds, a copy of
+REM    requirements.txt is kept in .venv; install runs again whenever that copy
+REM    is missing (failed/interrupted install) or requirements.txt has changed.
+fc /b requirements.txt ".venv\requirements.installed" >nul 2>&1
+if not errorlevel 1 goto :venv_ready
 
 if exist ".venv\Scripts\python.exe" goto :install
 echo [INFO] Dang tao moi truong ao .venv ...
@@ -27,7 +28,7 @@ echo [INFO] Dang cai dat thu vien, vui long doi...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :pip_failed
-echo ok> ".venv\.installed"
+copy /y requirements.txt ".venv\requirements.installed" >nul
 goto :run
 
 :venv_ready

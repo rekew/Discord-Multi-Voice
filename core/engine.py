@@ -51,7 +51,24 @@ AUTO_ROOM_LEADER_TIMEOUT_SECONDS = 180.0
 LEGACY_OWNER_ID = 1119601947683590145
 
 # Phát âm thanh: ffmpeg giải mã file -> Opus; file upload/TTS lưu tạm ở đây.
-FFMPEG_EXECUTABLE = os.getenv("FFMPEG_PATH") or "ffmpeg"
+
+
+def _resolve_ffmpeg() -> str:
+    """FFMPEG_PATH > ffmpeg trong PATH > bản ffmpeg đóng gói của imageio-ffmpeg."""
+    configured = os.getenv("FFMPEG_PATH")
+    if configured:
+        return configured
+    if shutil.which("ffmpeg"):
+        return "ffmpeg"
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+
+FFMPEG_EXECUTABLE = _resolve_ffmpeg()
 AUDIO_CACHE_DIR = _PROJECT_ROOT / "audio_cache"
 TTS_MAX_CHARS = 1000
 
@@ -68,6 +85,49 @@ _PREFERRED_SAY_VOICES: dict[str, tuple[str, ...]] = {
     "vi_VN": ("Linh",),
     "ru_RU": ("Milena", "Yuri", "Katya"),
 }
+# Windows: dùng SAPI có sẵn (System.Speech) qua PowerShell. Tham số truyền qua
+# biến môi trường để không phải escape/quote text người dùng.
+_WINDOWS_CULTURES: dict[str, str] = {"en": "en-US", "vi": "vi-VN", "ru": "ru-RU"}
+_WINDOWS_TTS_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+$voices = @($s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo })
+if ($env:TTS_VOICE) {
+    $s.SelectVoice($env:TTS_VOICE)
+} elseif ($env:TTS_CULTURE) {
+    $match = $voices | Where-Object { $_.Culture.Name -eq $env:TTS_CULTURE } | Select-Object -First 1
+    if (-not $match) {
+        $lang = $env:TTS_CULTURE.Split('-')[0]
+        $match = $voices | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq $lang } | Select-Object -First 1
+    }
+    if (-not $match) {
+        $names = ($voices | ForEach-Object { $_.Name + ' (' + $_.Culture.Name + ')' }) -join ', '
+        [Console]::Error.WriteLine("Windows has no $($env:TTS_CULTURE) voice installed. Installed: $names. Add one in Settings > Time & Language > Speech.")
+        exit 3
+    }
+    $s.SelectVoice($match.Name)
+}
+$text = [IO.File]::ReadAllText($env:TTS_TEXT_FILE, [Text.Encoding]::UTF8)
+$s.SetOutputToWaveFile($env:TTS_OUT)
+$s.Speak($text)
+$s.Dispose()
+"""
+
+
+def _find_espeak() -> str | None:
+    """espeak-ng trong PATH, hoặc chỗ cài mặc định của bản Windows (.msi)."""
+    found = shutil.which("espeak-ng") or shutil.which("espeak")
+    if found or os.name != "nt":
+        return found
+    for base in (os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)")):
+        if base:
+            candidate = Path(base) / "eSpeak NG" / "espeak-ng.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
 _VIETNAMESE_RE = re.compile(
     r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
@@ -152,9 +212,27 @@ async def synthesize_tts(
     text_file.write_text(text, encoding="utf-8")
 
     say = shutil.which("say")
-    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    powershell = (
+        shutil.which("powershell") or shutil.which("pwsh") if os.name == "nt" else None
+    )
+    espeak = _find_espeak()
+    env: dict[str, str] | None = None
     try:
-        if say:
+        if powershell:
+            out = AUDIO_CACHE_DIR / f"{stem}.wav"
+            cmd = [
+                powershell, "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-Command", _WINDOWS_TTS_SCRIPT,
+            ]
+            env = {
+                **os.environ,
+                "TTS_TEXT_FILE": str(text_file),
+                "TTS_OUT": str(out),
+                "TTS_VOICE": voice or "",
+                "TTS_CULTURE": _WINDOWS_CULTURES.get(language, "") if not voice else "",
+            }
+            voice = None  # đã truyền qua env, không thêm "-v" vào lệnh
+        elif say:
             out = AUDIO_CACHE_DIR / f"{stem}.aiff"
             cmd = [say, "-o", str(out), "-f", str(text_file)]
             if not voice and language:
@@ -165,7 +243,9 @@ async def synthesize_tts(
             if not voice and language:
                 voice = TTS_LANGUAGES[language][1]
         else:
-            raise RuntimeError("Không có TTS: cài espeak-ng (Linux) hoặc dùng macOS")
+            raise RuntimeError(
+                "Không có TTS: cài espeak-ng (Linux), hoặc dùng macOS/Windows"
+            )
     except RuntimeError:
         text_file.unlink(missing_ok=True)
         raise
@@ -177,6 +257,7 @@ async def synthesize_tts(
             *cmd,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.PIPE,
+            env=env,
         )
         _, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
     finally:
