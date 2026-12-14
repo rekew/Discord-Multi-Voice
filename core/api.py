@@ -103,6 +103,7 @@ class TtsBody(BaseModel):
     text: str
     bot_id: str | None = None
     voice: str | None = None
+    language: Literal["auto", "en", "vi", "ru"] = "auto"
     volume: float = 1.0
 
 
@@ -511,7 +512,7 @@ async def audio_upload(
 async def audio_tts(body: TtsBody) -> dict[str, Any]:
     """Đọc văn bản thành giọng nói và phát vào voice channel."""
     try:
-        path = await synthesize_tts(body.text, body.voice)
+        path = await synthesize_tts(body.text, body.voice, body.language)
     except (RuntimeError, asyncio.TimeoutError) as exc:
         raise HTTPException(status_code=400, detail=str(exc) or "TTS thất bại") from exc
     played, targets = await bot_manager.play_audio(body.bot_id or None, path, body.volume)

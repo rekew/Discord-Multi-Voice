@@ -712,8 +712,16 @@ input.invalid{border-color:var(--red) !important;}
             </label>
           </div>
           <div class="control-row">
+            <label><span data-i18n="lbl_tts_lang">Language</span>
+              <select id="tts-lang">
+                <option value="auto" data-i18n="opt_lang_auto">Auto-detect</option>
+                <option value="en">English</option>
+                <option value="vi">Tiếng Việt</option>
+                <option value="ru">Русский</option>
+              </select>
+            </label>
             <label class="grow"><span data-i18n="lbl_tts_voice">Voice (optional)</span>
-              <input id="tts-voice" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_tts_voice" placeholder="e.g. Samantha, Linh">
+              <input id="tts-voice" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_tts_voice" placeholder="e.g. Samantha, Linh, Milena">
             </label>
             <button id="tts-speak" class="btn btn-primary" type="button">
               <span class="spinner hidden" id="tts-spinner"></span>
@@ -1034,7 +1042,8 @@ input.invalid{border-color:var(--red) !important;}
       chat_all_title: 'Chat All', btn_send_all: 'Send to All',
       audio_title: 'Voice Playback', lbl_audio_target: 'Play from', opt_audio_all: 'All bots in voice',
       lbl_volume: 'Volume (%)', lbl_tts_text: 'Text to speak', ph_tts_text: 'Type what the bot should say...',
-      lbl_tts_voice: 'Voice (optional)', ph_tts_voice: 'e.g. Samantha, Linh',
+      lbl_tts_voice: 'Voice (optional)', ph_tts_voice: 'e.g. Samantha, Linh, Milena',
+      lbl_tts_lang: 'Language', opt_lang_auto: 'Auto-detect',
       btn_speak: 'Speak', lbl_audio_file: 'Audio file (mp3, wav, ogg, m4a...)',
       btn_play_file: 'Play file', btn_stop_audio: 'Stop audio', btn_audio_bot: 'Audio',
       msg_audio_playing: 'Playing on {n}/{total} bot(s).', msg_audio_stopped: 'Stopped audio on {n} bot(s).',
@@ -1189,7 +1198,8 @@ input.invalid{border-color:var(--red) !important;}
       chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
       audio_title: 'Phát âm thanh', lbl_audio_target: 'Phát bằng', opt_audio_all: 'Tất cả bot trong voice',
       lbl_volume: 'Âm lượng (%)', lbl_tts_text: 'Nội dung đọc', ph_tts_text: 'Nhập nội dung bot sẽ nói...',
-      lbl_tts_voice: 'Giọng đọc (tuỳ chọn)', ph_tts_voice: 'VD: Samantha, Linh',
+      lbl_tts_voice: 'Giọng đọc (tuỳ chọn)', ph_tts_voice: 'VD: Samantha, Linh, Milena',
+      lbl_tts_lang: 'Ngôn ngữ', opt_lang_auto: 'Tự nhận diện',
       btn_speak: 'Đọc', lbl_audio_file: 'File âm thanh (mp3, wav, ogg, m4a...)',
       btn_play_file: 'Phát file', btn_stop_audio: 'Dừng phát', btn_audio_bot: 'Âm thanh',
       msg_audio_playing: 'Đang phát trên {n}/{total} bot.', msg_audio_stopped: 'Đã dừng phát trên {n} bot.',
@@ -1374,6 +1384,7 @@ input.invalid{border-color:var(--red) !important;}
   var reactionLink = $('reaction-link');
   var reactionSend = $('reaction-send'), reactionSpinner = $('reaction-spinner');
   var audioTarget = $('audio-target'), audioVolume = $('audio-volume');
+  var ttsLang = $('tts-lang');
   var ttsText = $('tts-text'), ttsVoice = $('tts-voice'), ttsSpeak = $('tts-speak'), ttsSpinner = $('tts-spinner');
   var audioFile = $('audio-file'), audioPlay = $('audio-play'), audioSpinner = $('audio-spinner');
   var audioStop = $('audio-stop');
@@ -2627,6 +2638,12 @@ input.invalid{border-color:var(--red) !important;}
 
   /* ---------- Voice playback ---------- */
   var AUDIO_MAX_BYTES = 25 * 1024 * 1024;
+  var TTS_LANG_KEY = 'mgl_tts_lang';
+  try { ttsLang.value = localStorage.getItem(TTS_LANG_KEY) || 'auto'; } catch (e) {}
+  if (!ttsLang.value) { ttsLang.value = 'auto'; }
+  ttsLang.addEventListener('change', function(){
+    try { localStorage.setItem(TTS_LANG_KEY, ttsLang.value); } catch (e) {}
+  });
   function renderAudioTargets(bots){
     var current = audioTarget.value;
     var options = ['<option value="">' + esc(t('opt_audio_all')) + '</option>'];
@@ -2684,6 +2701,7 @@ input.invalid{border-color:var(--red) !important;}
     apiWithStatus('/api/audio/tts', 'POST', {
       text: text,
       voice: ttsVoice.value.trim() || null,
+      language: ttsLang.value || 'auto',
       bot_id: audioTarget.value || null,
       volume: audioVolumeValue()
     }).then(function(res){

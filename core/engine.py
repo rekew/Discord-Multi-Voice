@@ -56,10 +56,80 @@ AUDIO_CACHE_DIR = _PROJECT_ROOT / "audio_cache"
 TTS_MAX_CHARS = 1000
 
 
-async def synthesize_tts(text: str, voice: str | None = None) -> Path:
+# Ngôn ngữ TTS hỗ trợ: mã -> (locale macOS ``say``, giọng espeak-ng).
+TTS_LANGUAGES: dict[str, tuple[str, str]] = {
+    "en": ("en_US", "en-us"),
+    "vi": ("vi_VN", "vi"),
+    "ru": ("ru_RU", "ru"),
+}
+# Giọng macOS ưu tiên cho từng locale (nếu máy có cài).
+_PREFERRED_SAY_VOICES: dict[str, tuple[str, ...]] = {
+    "en_US": ("Samantha", "Alex"),
+    "vi_VN": ("Linh",),
+    "ru_RU": ("Milena", "Yuri", "Katya"),
+}
+_CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
+_VIETNAMESE_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
+    re.IGNORECASE,
+)
+_say_voices_cache: dict[str, list[str]] | None = None
+
+
+def detect_tts_language(text: str) -> str | None:
+    """Đoán ngôn ngữ theo ký tự: Cyrillic -> ru, dấu tiếng Việt -> vi."""
+    if _CYRILLIC_RE.search(text):
+        return "ru"
+    if _VIETNAMESE_RE.search(text):
+        return "vi"
+    return None
+
+
+async def _say_voices_by_locale(say: str) -> dict[str, list[str]]:
+    """Danh sách giọng ``say`` đã cài, nhóm theo locale (cache sau lần đầu)."""
+    global _say_voices_cache
+    if _say_voices_cache is not None:
+        return _say_voices_cache
+    voices: dict[str, list[str]] = {}
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            say, "-v", "?",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=15)
+        for line in stdout.decode("utf-8", "replace").splitlines():
+            match = re.match(r"^(.+?)\s+([a-z]{2,3}_[A-Z0-9]{2,3})\s+#", line)
+            if match:
+                voices.setdefault(match.group(2), []).append(match.group(1).strip())
+    except Exception as exc:
+        app_logger.warning("Không đọc được danh sách giọng của say: %s", exc)
+    _say_voices_cache = voices
+    return voices
+
+
+async def _pick_say_voice(say: str, locale: str) -> str:
+    """Chọn giọng ``say`` cho locale; raise khi máy chưa cài giọng nào."""
+    installed = (await _say_voices_by_locale(say)).get(locale, [])
+    for name in _PREFERRED_SAY_VOICES.get(locale, ()):
+        if name in installed:
+            return name
+    if installed:
+        return installed[0]
+    raise RuntimeError(
+        f"macOS chưa cài giọng {locale}: System Settings → Accessibility → "
+        "Spoken Content → System Voice → Manage Voices"
+    )
+
+
+async def synthesize_tts(
+    text: str, voice: str | None = None, language: str | None = None
+) -> Path:
     """Tạo file giọng nói từ ``text`` bằng TTS của hệ điều hành.
 
-    macOS dùng ``say``; Linux dùng ``espeak-ng``/``espeak``. Raise
+    macOS dùng ``say``; Linux dùng ``espeak-ng``/``espeak``. ``language``
+    là ``en``/``vi``/``ru`` hoặc ``auto``/None (tự đoán theo ký tự);
+    ``voice`` (nếu có) ghi đè giọng chọn theo ngôn ngữ. Raise
     RuntimeError khi không có engine nào hoặc tạo file thất bại.
     """
     text = text.strip()
@@ -70,6 +140,11 @@ async def synthesize_tts(text: str, voice: str | None = None) -> Path:
     voice = (voice or "").strip() or None
     if voice is not None and not re.fullmatch(r"[\w .()+-]{1,64}", voice):
         raise RuntimeError("Tên giọng đọc không hợp lệ")
+    language = (language or "auto").strip().lower()
+    if language == "auto":
+        language = detect_tts_language(text) or ""
+    elif language not in TTS_LANGUAGES:
+        raise RuntimeError("Ngôn ngữ TTS không hỗ trợ")
 
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     stem = f"tts-{int(time.time() * 1000)}-{random.randint(0, 9999):04d}"
@@ -78,19 +153,24 @@ async def synthesize_tts(text: str, voice: str | None = None) -> Path:
 
     say = shutil.which("say")
     espeak = shutil.which("espeak-ng") or shutil.which("espeak")
-    if say:
-        out = AUDIO_CACHE_DIR / f"{stem}.aiff"
-        cmd = [say, "-o", str(out), "-f", str(text_file)]
-        if voice:
-            cmd[1:1] = ["-v", voice]
-    elif espeak:
-        out = AUDIO_CACHE_DIR / f"{stem}.wav"
-        cmd = [espeak, "-w", str(out), "-f", str(text_file)]
-        if voice:
-            cmd[1:1] = ["-v", voice]
-    else:
+    try:
+        if say:
+            out = AUDIO_CACHE_DIR / f"{stem}.aiff"
+            cmd = [say, "-o", str(out), "-f", str(text_file)]
+            if not voice and language:
+                voice = await _pick_say_voice(say, TTS_LANGUAGES[language][0])
+        elif espeak:
+            out = AUDIO_CACHE_DIR / f"{stem}.wav"
+            cmd = [espeak, "-w", str(out), "-f", str(text_file)]
+            if not voice and language:
+                voice = TTS_LANGUAGES[language][1]
+        else:
+            raise RuntimeError("Không có TTS: cài espeak-ng (Linux) hoặc dùng macOS")
+    except RuntimeError:
         text_file.unlink(missing_ok=True)
-        raise RuntimeError("Không có TTS: cài espeak-ng (Linux) hoặc dùng macOS")
+        raise
+    if voice:
+        cmd[1:1] = ["-v", voice]
 
     try:
         proc = await asyncio.create_subprocess_exec(
