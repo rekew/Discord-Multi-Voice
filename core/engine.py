@@ -50,6 +50,73 @@ AUTO_ROOM_LEADER_TIMEOUT_SECONDS = 180.0
 # (OWNER_ID chưa đặt trong env): giữ hành vi cũ của bản hardcode.
 LEGACY_OWNER_ID = 1119601947683590145
 
+# Phát âm thanh: ffmpeg giải mã file -> Opus; file upload/TTS lưu tạm ở đây.
+FFMPEG_EXECUTABLE = os.getenv("FFMPEG_PATH") or "ffmpeg"
+AUDIO_CACHE_DIR = _PROJECT_ROOT / "audio_cache"
+TTS_MAX_CHARS = 1000
+
+
+async def synthesize_tts(text: str, voice: str | None = None) -> Path:
+    """Tạo file giọng nói từ ``text`` bằng TTS của hệ điều hành.
+
+    macOS dùng ``say``; Linux dùng ``espeak-ng``/``espeak``. Raise
+    RuntimeError khi không có engine nào hoặc tạo file thất bại.
+    """
+    text = text.strip()
+    if not text:
+        raise RuntimeError("Nội dung TTS trống")
+    if len(text) > TTS_MAX_CHARS:
+        raise RuntimeError(f"Nội dung TTS tối đa {TTS_MAX_CHARS} ký tự")
+    voice = (voice or "").strip() or None
+    if voice is not None and not re.fullmatch(r"[\w .()+-]{1,64}", voice):
+        raise RuntimeError("Tên giọng đọc không hợp lệ")
+
+    AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    stem = f"tts-{int(time.time() * 1000)}-{random.randint(0, 9999):04d}"
+    text_file = AUDIO_CACHE_DIR / f"{stem}.txt"
+    text_file.write_text(text, encoding="utf-8")
+
+    say = shutil.which("say")
+    espeak = shutil.which("espeak-ng") or shutil.which("espeak")
+    if say:
+        out = AUDIO_CACHE_DIR / f"{stem}.aiff"
+        cmd = [say, "-o", str(out), "-f", str(text_file)]
+        if voice:
+            cmd[1:1] = ["-v", voice]
+    elif espeak:
+        out = AUDIO_CACHE_DIR / f"{stem}.wav"
+        cmd = [espeak, "-w", str(out), "-f", str(text_file)]
+        if voice:
+            cmd[1:1] = ["-v", voice]
+    else:
+        text_file.unlink(missing_ok=True)
+        raise RuntimeError("Không có TTS: cài espeak-ng (Linux) hoặc dùng macOS")
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
+    finally:
+        text_file.unlink(missing_ok=True)
+    if proc.returncode != 0 or not out.exists():
+        detail = stderr.decode("utf-8", "replace").strip() if stderr else ""
+        raise RuntimeError(f"TTS thất bại: {detail or proc.returncode}")
+    return out
+
+
+def cleanup_audio_cache(max_age_seconds: float = 6 * 3600) -> None:
+    """Xoá file audio tạm cũ hơn ``max_age_seconds`` (best-effort)."""
+    if not AUDIO_CACHE_DIR.is_dir():
+        return
+    cutoff = time.time() - max_age_seconds
+    for item in AUDIO_CACHE_DIR.iterdir():
+        with contextlib.suppress(OSError):
+            if item.is_file() and item.stat().st_mtime < cutoff:
+                item.unlink()
+
 
 def _unchecked_health_entry() -> dict[str, Any]:
     """Trạng thái sức khỏe token chưa từng được kiểm tra."""
@@ -320,6 +387,8 @@ class Bot(discord.Client):
         # đổi từ UI có hiệu lực ngay; không có provider = legacy default.
         self._owner_id_provider: Callable[[], int | None] | None = owner_id_provider
         self.vc: discord.VoiceClient | None = None
+        # Tuần tự hoá connect/play để hai lệnh phát cùng lúc không đua nhau mở voice.
+        self._audio_lock: asyncio.Lock = asyncio.Lock()
         self.is_connected: bool = False
         self.is_streaming: bool = False
         self.moved_to_channel: int | None = None
@@ -429,6 +498,7 @@ class Bot(discord.Client):
             "is_deaf": is_deaf,
             "is_video": is_video,
             "is_streaming": self.is_streaming,
+            "is_playing": self.is_playing,
             "is_leader": self.is_leader,
             "error": self.error,
             "latency_ms": self.latency_ms,
@@ -810,6 +880,160 @@ class Bot(discord.Client):
             app_logger.warning("Gửi DM tới user %s qua %s thất bại: %s", user_id, self.user, exc)
             self.notify_state_change()
             return False
+
+    # ------------------------------------------------------------------
+    # Phát âm thanh vào voice
+    # ------------------------------------------------------------------
+    @property
+    def is_playing(self) -> bool:
+        """Bot có đang phát âm thanh vào voice channel hay không."""
+        vc = self.vc
+        return bool(vc is not None and vc.is_connected() and vc.is_playing())
+
+    async def _ensure_voice_client(self) -> discord.VoiceClient:
+        """Mở kết nối voice đầy đủ (UDP) cho channel bot đang ở để phát audio.
+
+        Bot vào voice bằng ``change_voice_state`` (chỉ gateway), nên cần
+        ``channel.connect()`` để có VoiceClient (thoát ra rồi vào lại).
+        """
+        channel = self._current_voice_channel()
+        if channel is None:
+            raise RuntimeError("Bot chưa tham gia voice channel")
+        guild = channel.guild
+
+        existing = guild.voice_client
+        if isinstance(existing, discord.VoiceClient) and existing.is_connected():
+            if existing.channel is None or existing.channel.id != channel.id:
+                await existing.move_to(channel)
+            self.vc = existing
+            return existing
+        if existing is not None:
+            with contextlib.suppress(Exception):
+                await existing.disconnect(force=True)
+
+        me = guild.me
+        self_deaf = bool(me.voice.self_deaf) if me is not None and me.voice else False
+        if me is not None and me.voice is not None and me.voice.self_mute:
+            app_logger.info("Bỏ mute %s để phát âm thanh.", self.user)
+
+        # Bot đang ở channel qua change_voice_state (chỉ gateway); Discord
+        # không gửi VOICE_SERVER_UPDATE khi join lại đúng channel đó, nên
+        # thoát ra trước rồi mới connect để tránh chờ timeout vô ích.
+        with contextlib.suppress(Exception):
+            await guild.change_voice_state(channel=None)
+        await asyncio.sleep(0.5)
+        vc = await channel.connect(
+            timeout=20.0, reconnect=True, self_deaf=self_deaf, self_mute=False
+        )
+        self.vc = vc
+        return vc
+
+    async def play_audio(self, path: str | Path, volume: float = 1.0) -> bool:
+        """Phát file âm thanh (mọi định dạng ffmpeg đọc được) vào voice channel."""
+        if shutil.which(FFMPEG_EXECUTABLE) is None:
+            self.error = "Chưa cài ffmpeg (cần để phát âm thanh)"
+            app_logger.error("%s", self.error)
+            self.notify_state_change()
+            return False
+        try:
+            async with self._audio_lock:
+                vc = await self._ensure_voice_client()
+                await self._wait_for_dave(vc)
+            if vc.is_playing() or vc.is_paused():
+                vc.stop()
+
+            volume = min(max(volume, 0.0), 2.0)
+            source = discord.FFmpegOpusAudio(
+                str(path),
+                executable=FFMPEG_EXECUTABLE,
+                before_options="-nostdin",
+                options=f"-vn -filter:a volume={volume:.2f}",
+            )
+            loop = asyncio.get_running_loop()
+
+            def _after(exc: Exception | None) -> None:
+                if exc is not None:
+                    app_logger.warning("Lỗi khi phát âm thanh (%s): %s", self.user, exc)
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(self.notify_state_change)
+
+            vc.play(source, after=_after)
+            loop.create_task(self._log_voice_diagnostics(vc))
+            self.error = None
+            app_logger.info(
+                "Đang phát %s | %s @ %s", Path(path).name, self.user, vc.channel
+            )
+            self.notify_state_change()
+            return True
+        except Exception as exc:
+            reason = str(exc) or type(exc).__name__
+            self.error = f"Phát âm thanh thất bại: {reason}"
+            app_logger.error("Phát âm thanh thất bại cho %s: %s", self.user, reason)
+            self.notify_state_change()
+            return False
+
+    async def _wait_for_dave(self, vc: discord.VoiceClient, timeout: float = 15.0) -> None:
+        """Chờ phiên mã hoá E2EE (DAVE) sẵn sàng trước khi gửi audio.
+
+        Discord bắt buộc E2EE cho voice; frame gửi trước khi DAVE sẵn sàng
+        bị client khác bỏ qua (nghe im lặng). Raise khi quá ``timeout``.
+        """
+        conn = getattr(vc, "_connection", None)
+        if conn is None or not getattr(conn, "dave_protocol_version", 0):
+            return
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        next_log = started + 3.0
+        while not conn.can_encrypt:
+            now = loop.time()
+            dave = getattr(conn, "dave_session", None)
+            status = getattr(dave, "status", None)
+            if now - started > timeout:
+                raise RuntimeError(
+                    f"Mã hoá voice E2EE (DAVE) chưa sẵn sàng sau {timeout:.0f}s "
+                    f"(status={status}, version={conn.dave_protocol_version})"
+                )
+            if now >= next_log:
+                app_logger.info(
+                    "Đang chờ E2EE (DAVE) cho %s... status=%s", self.user, status
+                )
+                next_log = now + 3.0
+            await asyncio.sleep(0.1)
+        app_logger.info(
+            "E2EE (DAVE) sẵn sàng cho %s sau %.1fs",
+            self.user,
+            loop.time() - started,
+        )
+
+    async def _log_voice_diagnostics(self, vc: discord.VoiceClient) -> None:
+        """Ghi trạng thái kết nối voice ~2s sau khi phát để chẩn đoán lỗi không nghe thấy."""
+        start_seq = getattr(vc, "sequence", 0)
+        await asyncio.sleep(2.0)
+        conn = getattr(vc, "_connection", None)
+        dave = getattr(conn, "dave_session", None)
+        app_logger.info(
+            "Voice debug %s: connected=%s playing=%s mode=%s dave_version=%s "
+            "dave_ready=%s can_encrypt=%s packets_2s=%s endpoint=%s",
+            self.user,
+            vc.is_connected(),
+            vc.is_playing(),
+            getattr(vc, "mode", None),
+            getattr(conn, "dave_protocol_version", None),
+            getattr(dave, "ready", None),
+            getattr(conn, "can_encrypt", None),
+            (getattr(vc, "sequence", 0) - start_seq) % 65536,
+            getattr(vc, "endpoint", None),
+        )
+
+    def stop_audio(self) -> bool:
+        """Dừng âm thanh đang phát (vẫn ở lại voice channel)."""
+        vc = self.vc
+        if vc is None or not vc.is_connected() or not (vc.is_playing() or vc.is_paused()):
+            return False
+        vc.stop()
+        app_logger.info("Đã dừng phát âm thanh: %s", self.user)
+        self.notify_state_change()
+        return True
 
 
 class BotManager:
@@ -1820,6 +2044,45 @@ class BotManager:
             channel_id,
         )
         return sent
+
+    def _audio_targets(self, bot_id: int | str | None) -> list[Bot]:
+        """Bot cần phát/dừng audio: một bot theo ID, hoặc mọi bot ready trong voice."""
+        if bot_id:
+            bot = self._find_bot(bot_id)
+            if bot is None:
+                app_logger.warning("Không tìm thấy bot: %s", bot_id)
+                return []
+            return [bot]
+        return [bot for bot in self.bots if bot.is_ready() and bot.is_in_voice]
+
+    async def play_audio(
+        self, bot_id: int | str | None, path: str | Path, volume: float = 1.0
+    ) -> tuple[int, int]:
+        """Phát file audio bằng một bot hoặc toàn bộ bot trong voice.
+
+        Trả về ``(số bot phát thành công, số bot mục tiêu)``.
+        """
+        targets = self._audio_targets(bot_id)
+        if not targets:
+            return 0, 0
+        results = await asyncio.gather(
+            *(bot.play_audio(path, volume) for bot in targets),
+            return_exceptions=True,
+        )
+        played = sum(1 for result in results if result is True)
+        app_logger.info(
+            "Phát âm thanh %s: %d/%d bot", Path(path).name, played, len(targets)
+        )
+        cleanup_audio_cache()
+        return played, len(targets)
+
+    def stop_audio(self, bot_id: int | str | None) -> int:
+        """Dừng âm thanh trên một bot hoặc toàn bộ bot; trả số bot đã dừng."""
+        if bot_id:
+            targets = self._audio_targets(bot_id)
+        else:
+            targets = list(self.bots)
+        return sum(1 for bot in targets if bot.stop_audio())
 
     # ------------------------------------------------------------------
     # Tổng quan

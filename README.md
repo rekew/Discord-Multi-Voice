@@ -67,6 +67,7 @@ Both interfaces share the same engine (`core/engine.py`), the same configuration
 - **Bilingual UI** — instant English / Tiếng Việt toggle with **119 keys per language** (100% key parity), persisted in `localStorage`.
 - **Global and per-bot controls** — mute, deafen, camera, Go-Live stream simulation, move channel, individual chat.
 - **Discord Message Reaction Panel** — snowflake validation (17–20 digits), dual-mode emoji selector (built-in 24-emoji grid + custom `:name:` / `name:id` input), live preview, spinner loading state and status toasts.
+- **Voice Playback** — make one bot (or every bot in voice) speak typed text via the OS text-to-speech engine (`say` on macOS, `espeak-ng` on Linux) or play an uploaded audio file (mp3/wav/ogg/m4a…, max 25 MB) with a volume control and a stop button. Requires `ffmpeg`.
 - **Chat Single & Chat All** — send a message from one account, or from every ready account with a configurable delay (default 1.0 s, step 0.1 s).
 - **Built-in Token Manager** — inspect masked/full tokens, edit and save them with an automatic `.bak` backup before every write.
 - **Cloudflare Tunnel Integration** (`core/tunnel.py`) — automatically starts `cloudflared` and exposes a secure public URL for remote access, with a one-click copy button.
@@ -148,6 +149,7 @@ GET /ws          →   Authenticated realtime channel (state_update · log · tu
 | pip | Usually bundled with Python |
 | Git | To clone the repository |
 | `cloudflared` *(optional)* | Only for remote tunnel access |
+| `ffmpeg` *(optional)* | Only for Voice Playback (`brew install ffmpeg` / `apt install ffmpeg`; add `espeak-ng` on Linux for text-to-speech) |
 | Google Chrome *(optional)* | Only for `Token Tools/` |
 
 ### Quick Start

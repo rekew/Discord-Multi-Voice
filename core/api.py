@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from config import ENV_FILE, PROJECT_DIR, config, configured_owner_id, save_start_state
 from core.auth import create_token
-from core.engine import bot_manager
+from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
 from core.tunnel import tunnel_manager
 
@@ -95,6 +95,21 @@ class ChatSingleBody(BaseModel):
     bot_id: str
     channel_id: str
     message: str
+
+
+class TtsBody(BaseModel):
+    """Body đọc văn bản thành giọng nói trong voice."""
+
+    text: str
+    bot_id: str | None = None
+    voice: str | None = None
+    volume: float = 1.0
+
+
+class AudioStopBody(BaseModel):
+    """Body dừng phát âm thanh (bot_id trống = toàn bộ bot)."""
+
+    bot_id: str | None = None
 
 
 class ChatAllBody(BaseModel):
@@ -445,6 +460,69 @@ async def chat_all(body: ChatAllBody) -> dict[str, Any]:
     delay = max(0.0, body.delay)
     sent = await bot_manager.chat_all(channel_id, message, delay)
     return {"success": True, "sent": sent}
+
+
+AUDIO_MAX_BYTES = 25 * 1024 * 1024
+AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".opus", ".m4a", ".aac", ".flac", ".webm", ".aiff"}
+
+
+def _audio_result(played: int, targets: int, path: Path) -> dict[str, Any]:
+    """Kết quả chung cho endpoint phát âm thanh (xoá file khi không có bot nhận)."""
+    if targets == 0:
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+    return {"success": played > 0, "played": played, "targets": targets}
+
+
+@router.post("/audio/upload")
+async def audio_upload(
+    request: Request,
+    filename: str,
+    bot_id: str | None = None,
+    volume: float = 1.0,
+) -> dict[str, Any]:
+    """Nhận file audio (raw body) rồi phát bằng một bot hoặc toàn bộ bot trong voice."""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in AUDIO_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Định dạng audio không hỗ trợ")
+
+    AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    target = AUDIO_CACHE_DIR / f"upload-{int(time.time() * 1000)}-{secrets.token_hex(4)}{suffix}"
+    size = 0
+    try:
+        with target.open("wb") as handle:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > AUDIO_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="File audio tối đa 25 MB")
+                handle.write(chunk)
+    except HTTPException:
+        target.unlink(missing_ok=True)
+        raise
+    if size == 0:
+        target.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="File audio trống")
+
+    played, targets = await bot_manager.play_audio(bot_id or None, target, volume)
+    return _audio_result(played, targets, target)
+
+
+@router.post("/audio/tts")
+async def audio_tts(body: TtsBody) -> dict[str, Any]:
+    """Đọc văn bản thành giọng nói và phát vào voice channel."""
+    try:
+        path = await synthesize_tts(body.text, body.voice)
+    except (RuntimeError, asyncio.TimeoutError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "TTS thất bại") from exc
+    played, targets = await bot_manager.play_audio(body.bot_id or None, path, body.volume)
+    return _audio_result(played, targets, path)
+
+
+@router.post("/audio/stop")
+async def audio_stop(body: AudioStopBody) -> dict[str, Any]:
+    """Dừng âm thanh đang phát trên một bot hoặc toàn bộ bot."""
+    stopped = bot_manager.stop_audio(body.bot_id or None)
+    return {"success": True, "stopped": stopped}
 
 
 @router.post("/reaction")

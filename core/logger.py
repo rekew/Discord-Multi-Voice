@@ -152,6 +152,8 @@ def _configure_root_logger() -> None:
     for name in ("discord", "discord.client", "discord.http", "aiohttp", "websockets"):
         logging.getLogger(name).setLevel(logging.ERROR)
     logging.getLogger("discord.gateway").setLevel(logging.WARNING)
+    for name in ("discord.voice_state", "discord.voice_client", "discord.player"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 _configure_root_logger()

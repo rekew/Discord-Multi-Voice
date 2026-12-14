@@ -414,6 +414,10 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 #chatall-message{width:100%;height:70px;resize:vertical;font-size:13px;}
 #chat-message{width:100%;height:80px;resize:vertical;}
 
+/* ---------- Voice playback ---------- */
+.bot-details .playing { color: var(--green); font-weight: 600; }
+#audio-target { width: 100%; }
+
 /* ---------- Message reaction ---------- */
 .spinner{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .7s linear infinite;display:inline-block;flex:0 0 auto;}
 @keyframes spin{to{transform:rotate(360deg);}}
@@ -688,6 +692,46 @@ input.invalid{border-color:var(--red) !important;}
           <div class="control-row">
             <button id="chatall-send" class="btn btn-primary btn-block" type="button">
               <span class="ico" data-icon="send"></span><span data-i18n="btn_send_all">Send to All</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel" id="audio-panel">
+          <div class="panel-head"><h2 data-i18n="audio_title">Voice Playback</h2></div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_audio_target">Play from</span>
+              <select id="audio-target"><option value="" data-i18n="opt_audio_all">All bots in voice</option></select>
+            </label>
+            <label><span data-i18n="lbl_volume">Volume</span>
+              <input id="audio-volume" type="number" value="100" min="0" max="200" step="10" style="width:90px">
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_tts_text">Text to speak</span>
+              <textarea id="tts-text" maxlength="1000" data-i18n-ph="ph_tts_text" placeholder="Type what the bot should say..."></textarea>
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_tts_voice">Voice (optional)</span>
+              <input id="tts-voice" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_tts_voice" placeholder="e.g. Samantha, Linh">
+            </label>
+            <button id="tts-speak" class="btn btn-primary" type="button">
+              <span class="spinner hidden" id="tts-spinner"></span>
+              <span class="ico" data-icon="volume"></span><span data-i18n="btn_speak">Speak</span>
+            </button>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_audio_file">Audio file (mp3, wav, ogg, m4a...)</span>
+              <input id="audio-file" type="file" accept=".mp3,.wav,.ogg,.opus,.m4a,.aac,.flac,.webm,.aiff,audio/*">
+            </label>
+          </div>
+          <div class="control-row">
+            <button id="audio-play" class="btn btn-primary" type="button">
+              <span class="spinner hidden" id="audio-spinner"></span>
+              <span class="ico" data-icon="play"></span><span data-i18n="btn_play_file">Play file</span>
+            </button>
+            <button id="audio-stop" class="btn" type="button">
+              <span class="ico" data-icon="stop"></span><span data-i18n="btn_stop_audio">Stop audio</span>
             </button>
           </div>
         </section>
@@ -988,6 +1032,15 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Send message', lbl_channel_id: 'Channel ID', ph_text_channel: 'Text channel ID',
       lbl_message: 'Message', ph_message: 'Message content...', btn_send: 'Send',
       chat_all_title: 'Chat All', btn_send_all: 'Send to All',
+      audio_title: 'Voice Playback', lbl_audio_target: 'Play from', opt_audio_all: 'All bots in voice',
+      lbl_volume: 'Volume (%)', lbl_tts_text: 'Text to speak', ph_tts_text: 'Type what the bot should say...',
+      lbl_tts_voice: 'Voice (optional)', ph_tts_voice: 'e.g. Samantha, Linh',
+      btn_speak: 'Speak', lbl_audio_file: 'Audio file (mp3, wav, ogg, m4a...)',
+      btn_play_file: 'Play file', btn_stop_audio: 'Stop audio', btn_audio_bot: 'Audio',
+      msg_audio_playing: 'Playing on {n}/{total} bot(s).', msg_audio_stopped: 'Stopped audio on {n} bot(s).',
+      err_audio_failed: 'No bot could play the audio. Check the log console.',
+      err_enter_tts: 'Enter text to speak.', err_choose_file: 'Choose an audio file.',
+      err_file_too_big: 'Audio file must be 25 MB or smaller.', lbl_playing: 'Playing',
       reaction_title: 'Discord Message Reaction',
       lbl_message_link: 'Discord message link', ph_snowflake: 'e.g. 123456789012345678',
       ph_reaction_link: 'https://discord.com/channels/.../.../...',
@@ -1134,6 +1187,15 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
       lbl_message: 'Nội dung', ph_message: 'Nội dung tin nhắn...', btn_send: 'Gửi',
       chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
+      audio_title: 'Phát âm thanh', lbl_audio_target: 'Phát bằng', opt_audio_all: 'Tất cả bot trong voice',
+      lbl_volume: 'Âm lượng (%)', lbl_tts_text: 'Nội dung đọc', ph_tts_text: 'Nhập nội dung bot sẽ nói...',
+      lbl_tts_voice: 'Giọng đọc (tuỳ chọn)', ph_tts_voice: 'VD: Samantha, Linh',
+      btn_speak: 'Đọc', lbl_audio_file: 'File âm thanh (mp3, wav, ogg, m4a...)',
+      btn_play_file: 'Phát file', btn_stop_audio: 'Dừng phát', btn_audio_bot: 'Âm thanh',
+      msg_audio_playing: 'Đang phát trên {n}/{total} bot.', msg_audio_stopped: 'Đã dừng phát trên {n} bot.',
+      err_audio_failed: 'Không bot nào phát được. Xem log console.',
+      err_enter_tts: 'Nhập nội dung cần đọc.', err_choose_file: 'Chọn file âm thanh.',
+      err_file_too_big: 'File âm thanh tối đa 25 MB.', lbl_playing: 'Đang phát',
       reaction_title: 'Reaction Tin Nhắn Discord',
       lbl_message_link: 'Link tin nhắn Discord', ph_snowflake: 'VD: 123456789012345678',
       ph_reaction_link: 'https://discord.com/channels/.../.../...',
@@ -1311,6 +1373,10 @@ input.invalid{border-color:var(--red) !important;}
   var chatAllDelay = $('chatall-delay'), chatAllSend = $('chatall-send');
   var reactionLink = $('reaction-link');
   var reactionSend = $('reaction-send'), reactionSpinner = $('reaction-spinner');
+  var audioTarget = $('audio-target'), audioVolume = $('audio-volume');
+  var ttsText = $('tts-text'), ttsVoice = $('tts-voice'), ttsSpeak = $('tts-speak'), ttsSpinner = $('tts-spinner');
+  var audioFile = $('audio-file'), audioPlay = $('audio-play'), audioSpinner = $('audio-spinner');
+  var audioStop = $('audio-stop');
 
   var TOKEN_KEY = 'mgl_dashboard_token';
   var CHAT_CHANNEL_KEY = 'mgl_chat_channel';
@@ -1613,6 +1679,7 @@ input.invalid{border-color:var(--red) !important;}
     baseUptimeStamp = Date.now();
 
     renderBots(bots);
+    renderAudioTargets(bots);
   }
   function statusOf(bot){
     if (bot.error) { return {label: t('status_error'), cls: 'badge-error'}; }
@@ -1657,6 +1724,7 @@ input.invalid{border-color:var(--red) !important;}
       + '<span title="Ping">' + icon('activity') + esc(ping) + '</span>'
       + '<span>' + icon('hash') + esc(bot.channel_name || '—') + '</span>'
       + '<span>' + icon('server') + esc(bot.guild_name || '—') + '</span>'
+      + (bot.is_playing ? '<span class="playing">' + icon('volume') + esc(t('lbl_playing')) + '</span>' : '')
       + '</div>'
       + error
       + '<div class="bot-controls">'
@@ -1668,6 +1736,9 @@ input.invalid{border-color:var(--red) !important;}
       + '<div class="bot-controls">'
       + actionButton(bot, 'move', 'move', 'btn_move')
       + actionButton(bot, 'chat', 'message', 'btn_chat')
+      + (bot.is_playing
+          ? actionButton(bot, 'audiostop', 'stop', 'btn_stop_audio')
+          : actionButton(bot, 'audio', 'volume', 'btn_audio_bot'))
       + '</div></article>';
   }
   function renderBots(bots){
@@ -1770,6 +1841,8 @@ input.invalid{border-color:var(--red) !important;}
       var actionBotId = actionBtn.getAttribute('data-bot-id');
       if (action === 'move') { openMoveModal(actionBotId); }
       else if (action === 'chat') { openChatModal(actionBotId); }
+      else if (action === 'audio') { focusAudioPanel(actionBotId); }
+      else if (action === 'audiostop') { stopAudio(actionBotId); }
       return;
     }
     var button = event.target.closest('.toggle-btn');
@@ -2551,6 +2624,98 @@ input.invalid{border-color:var(--red) !important;}
       toast(t('msg_chat_all_sent').replace('{n}', data.sent), 'success');
     });
   });
+
+  /* ---------- Voice playback ---------- */
+  var AUDIO_MAX_BYTES = 25 * 1024 * 1024;
+  function renderAudioTargets(bots){
+    var current = audioTarget.value;
+    var options = ['<option value="">' + esc(t('opt_audio_all')) + '</option>'];
+    bots.forEach(function(bot){
+      if (!bot.id || !bot.is_in_voice) { return; }
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      var where = bot.channel_name ? ' — ' + bot.channel_name : '';
+      options.push('<option value="' + esc(bot.id) + '">' + esc(name + where) + '</option>');
+    });
+    var html = options.join('');
+    if (audioTarget.getAttribute('data-html') !== html) {
+      audioTarget.innerHTML = html;
+      audioTarget.setAttribute('data-html', html);
+    }
+    audioTarget.value = current;
+    if (audioTarget.value !== current) { audioTarget.value = ''; }
+  }
+  function audioVolumeValue(){
+    var v = parseFloat(audioVolume.value);
+    if (!isFinite(v)) { v = 100; }
+    return Math.min(Math.max(v, 0), 200) / 100;
+  }
+  function audioErrorText(data){
+    if (data && typeof data.detail === 'string') { return data.detail; }
+    if (data && typeof data.error === 'string') { return data.error; }
+    return t('err_request_failed');
+  }
+  function reportAudioResult(res){
+    if (res.status === 401) { return; }
+    if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
+    if (!res.data.played) { toast(t('err_audio_failed'), 'error'); return; }
+    toast(t('msg_audio_playing').replace('{n}', res.data.played).replace('{total}', res.data.targets), 'success');
+  }
+  function setBusy(button, spinner, busy){
+    button.disabled = busy;
+    spinner.classList.toggle('hidden', !busy);
+  }
+  function focusAudioPanel(botId){
+    audioTarget.value = botId;
+    if (audioTarget.value !== botId) { audioTarget.value = ''; }
+    $('audio-panel').scrollIntoView({behavior: 'smooth', block: 'center'});
+    ttsText.focus({preventScroll: true});
+  }
+  function stopAudio(botId){
+    api('/api/audio/stop', 'POST', {bot_id: botId || null}).then(function(data){
+      if (!data) { toast(t('err_request_failed'), 'error'); return; }
+      toast(t('msg_audio_stopped').replace('{n}', data.stopped), data.stopped ? 'success' : 'error');
+    });
+  }
+  ttsSpeak.addEventListener('click', function(){
+    var text = ttsText.value.trim();
+    if (!text) { toast(t('err_enter_tts'), 'error'); return; }
+    setBusy(ttsSpeak, ttsSpinner, true);
+    apiWithStatus('/api/audio/tts', 'POST', {
+      text: text,
+      voice: ttsVoice.value.trim() || null,
+      bot_id: audioTarget.value || null,
+      volume: audioVolumeValue()
+    }).then(function(res){
+      setBusy(ttsSpeak, ttsSpinner, false);
+      reportAudioResult(res);
+    });
+  });
+  ttsText.addEventListener('keydown', function(event){
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { ttsSpeak.click(); }
+  });
+  audioPlay.addEventListener('click', function(){
+    var file = audioFile.files && audioFile.files[0];
+    if (!file) { toast(t('err_choose_file'), 'error'); return; }
+    if (file.size > AUDIO_MAX_BYTES) { toast(t('err_file_too_big'), 'error'); return; }
+    var params = new URLSearchParams({filename: file.name, volume: String(audioVolumeValue())});
+    if (audioTarget.value) { params.set('bot_id', audioTarget.value); }
+    var headers = {'Content-Type': 'application/octet-stream'};
+    if (token) { headers['Authorization'] = 'Bearer ' + token; }
+    setBusy(audioPlay, audioSpinner, true);
+    fetch('/api/audio/upload?' + params.toString(), {method: 'POST', headers: headers, body: file})
+      .then(function(res){
+        if (res.status === 401) { doLogout(); return {status: 401, data: null}; }
+        return res.json().then(function(data){ return {status: res.status, data: data}; })
+          .catch(function(){ return {status: res.status, data: null}; });
+      })
+      .catch(function(){ return {status: 0, data: null}; })
+      .then(function(res){
+        setBusy(audioPlay, audioSpinner, false);
+        reportAudioResult(res);
+      });
+  });
+  audioStop.addEventListener('click', function(){ stopAudio(audioTarget.value); });
 
   /* ---------- Tabs ---------- */
   var TAB_STORAGE_KEY = 'mgl_active_tab';
