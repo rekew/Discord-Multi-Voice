@@ -26,7 +26,7 @@ from core.auth import create_token
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
 from core.tunnel import tunnel_manager
-from core.voice_ai import voice_ai
+from core.voice_ai import is_piper_voice, piper_tts, voice_ai
 from core.voice_hub import receiver_hub
 
 router: APIRouter = APIRouter(prefix="/api")
@@ -646,9 +646,27 @@ async def audio_upload(
 
 @router.post("/audio/tts")
 async def audio_tts(body: TtsBody) -> dict[str, Any]:
-    """Đọc văn bản thành giọng nói và phát vào voice channel."""
+    """Đọc văn bản thành giọng nói và phát vào voice channel.
+
+    macOS/Windows dùng giọng hệ điều hành. Linux (gồm Docker) chỉ có
+    espeak-ng — giọng máy, nghe méo — nên dùng Piper, trừ khi người dùng
+    chọn rõ một giọng espeak; Piper lỗi thì mới quay về espeak-ng.
+    """
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Nội dung TTS trống")
+    voice = (body.voice or "").strip() or None
+    native_tts = bool(shutil.which("say")) or os.name == "nt"
+    path: Path | None = None
+    if not native_tts and (voice is None or is_piper_voice(voice)):
+        try:
+            path = await piper_tts(text[:1000], voice, body.language)
+        except Exception as exc:
+            app_logger.warning("Piper lỗi (%s), dùng espeak-ng.", exc)
+            voice = None
     try:
-        path = await synthesize_tts(body.text, body.voice, body.language)
+        if path is None:
+            path = await synthesize_tts(text, voice, body.language)
     except (RuntimeError, asyncio.TimeoutError) as exc:
         detail = str(exc) or "TTS thất bại"
         app_logger.error("TTS thất bại: %s", detail)
