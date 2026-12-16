@@ -807,6 +807,20 @@ input.invalid{border-color:var(--red) !important;}
               <input id="vai-followup" type="number" value="20" min="0" max="120" step="5" style="width:90px">
             </label>
           </div>
+          <div class="control-row">
+            <label><span data-i18n="lbl_vai_stt">Speech-to-text</span>
+              <select id="vai-stt-engine">
+                <option value="local" data-i18n="opt_vai_stt_local">On this computer (free, unlimited)</option>
+                <option value="groq" data-i18n="opt_vai_stt_groq">Groq (100/day free)</option>
+              </select>
+            </label>
+            <label class="grow"><span data-i18n="lbl_vai_stt_model">Local model</span>
+              <select id="vai-stt-model">
+                <option value="small" data-i18n="opt_vai_stt_small">small — fast</option>
+                <option value="large-v3-turbo" data-i18n="opt_vai_stt_large">large-v3-turbo — more accurate, slower (GPU recommended)</option>
+              </select>
+            </label>
+          </div>
           <div class="control-row" id="vai-groq-row">
             <label class="grow"><span data-i18n="lbl_vai_groq_key">Groq API key</span>
               <input id="vai-groq-key" type="password" autocomplete="off" spellcheck="false" data-i18n-ph="ph_vai_groq_key" placeholder="Free key from console.groq.com">
@@ -1192,6 +1206,8 @@ input.invalid{border-color:var(--red) !important;}
       btn_vai_save: 'Save settings', btn_vai_clear: 'Clear conversation', vai_no_bots: 'No bots in voice',
       vai_empty: 'Nothing heard yet.', msg_vai_saved: 'Voice AI settings saved.', msg_vai_on: 'Listening started.', msg_vai_off: 'Listening stopped.',
       vai_listening_badge: 'Listening',
+      lbl_vai_stt: 'Speech-to-text', opt_vai_stt_local: 'On this computer (free, unlimited)', opt_vai_stt_groq: 'Groq (100/day free)',
+      lbl_vai_stt_model: 'Local model', opt_vai_stt_small: 'small — fast', opt_vai_stt_large: 'large-v3-turbo — more accurate, slower (GPU recommended)',
       lbl_vai_provider: 'AI provider', opt_vai_groq: 'Groq (fast)', opt_vai_gemini: 'Gemini (audio directly)',
       lbl_vai_wake: 'Wake words (empty = answer everything)', ph_vai_wake: 'e.g. даш (matches Даша, Дашуля, Дашенька)', lbl_vai_followup: 'Follow-up (s)',
       lbl_vai_groq_key: 'Groq API key', ph_vai_groq_key: 'Free key from console.groq.com',
@@ -1368,6 +1384,8 @@ input.invalid{border-color:var(--red) !important;}
       btn_vai_save: 'Lưu cấu hình', btn_vai_clear: 'Xoá hội thoại', vai_no_bots: 'Không có bot trong voice',
       vai_empty: 'Chưa nghe thấy gì.', msg_vai_saved: 'Đã lưu cấu hình Voice AI.', msg_vai_on: 'Đã bắt đầu nghe.', msg_vai_off: 'Đã dừng nghe.',
       vai_listening_badge: 'Đang nghe',
+      lbl_vai_stt: 'Nhận dạng giọng nói', opt_vai_stt_local: 'Trên máy này (miễn phí, không giới hạn)', opt_vai_stt_groq: 'Groq (100 lần/ngày miễn phí)',
+      lbl_vai_stt_model: 'Model local', opt_vai_stt_small: 'small — nhanh', opt_vai_stt_large: 'large-v3-turbo — chính xác hơn, chậm hơn (nên có GPU)',
       lbl_vai_provider: 'Nhà cung cấp AI', opt_vai_groq: 'Groq (nhanh)', opt_vai_gemini: 'Gemini (gửi audio trực tiếp)',
       lbl_vai_wake: 'Từ gọi (trống = trả lời mọi câu)', ph_vai_wake: 'VD: даш (khớp Даша, Дашуля, Дашенька)', lbl_vai_followup: 'Nói tiếp (s)',
       lbl_vai_groq_key: 'Groq API key', ph_vai_groq_key: 'Key miễn phí tại console.groq.com',
@@ -3120,6 +3138,7 @@ input.invalid{border-color:var(--red) !important;}
       if (ev.timings) {
         var tm = [];
         ['stt', 'ai', 'tts'].forEach(function(k){ if (ev.timings[k] !== undefined) { tm.push(k.toUpperCase() + ' ' + ev.timings[k] + 's'); } });
+        if (ev.stt_engine) { tm.push('STT=' + ev.stt_engine); }
         if (ev.model) { tm.push(ev.model); }
         if (tm.length) { body += '<div class="who">⏱ ' + esc(tm.join(' · ')) + '</div>'; }
       }
@@ -3142,6 +3161,9 @@ input.invalid{border-color:var(--red) !important;}
       vaiWake.value = cfg.wake_words || '';
       $('vai-followup').value = cfg.followup_seconds;
       vaiTtsEngine.value = cfg.tts_engine || 'piper';
+      $('vai-stt-engine').value = cfg.stt_engine || 'local';
+      $('vai-stt-model').value = cfg.local_stt_model || 'small';
+      if (!$('vai-stt-model').value) { $('vai-stt-model').value = 'small'; }
       vaiModel.value = cfg.model || '';
       vaiInstructions.value = cfg.instructions || '';
       vaiUsers.value = (cfg.allowed_user_ids || []).join(', ');
@@ -3179,6 +3201,8 @@ input.invalid{border-color:var(--red) !important;}
     var fu = parseFloat($('vai-followup').value);
     if (isFinite(fu)) { body.followup_seconds = Math.min(Math.max(fu, 0), 120); }
     body.tts_engine = vaiTtsEngine.value;
+    body.stt_engine = $('vai-stt-engine').value;
+    body.local_stt_model = $('vai-stt-model').value;
     apiWithStatus('/api/voice-ai', 'PUT', body).then(function(res){
       if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
       applyVoiceAi(res.data, true);

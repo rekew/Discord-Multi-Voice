@@ -17,8 +17,10 @@ import base64
 import contextlib
 import json
 import os
+import platform
 import re
 import secrets
+import sys
 import time
 from collections import deque
 from dataclasses import asdict, dataclass, field
@@ -50,6 +52,9 @@ GROQ_FALLBACK_MODEL = "qwen/qwen3.8-27b"
 GROQ_PREFERRED = ("openai/gpt-oss-120b", "qwen/", "openai/gpt-oss-20b", "llama", "moonshotai/", "meta-llama/llama-4")
 GROQ_NON_CHAT = ("whisper", "guard", "orpheus", "playai", "tts", "allam", "compound")
 GROQ_STT_MODEL = "whisper-large-v3-turbo"
+# Whisper local: "small" ~0.3 s/câu trên Mac M-series (CPU Windows ~0.5–1.5 s);
+# "large-v3-turbo" chính xác hơn nhưng chậm hơn nhiều trên CPU.
+LOCAL_STT_MODEL = "small"
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 GEMINI_DEFAULT_MODEL = "gemini-flash-latest"
@@ -129,6 +134,8 @@ class VoiceAIConfig:
     groq_api_key: str = ""
     groq_model: str = GROQ_DEFAULT_MODEL
     stt_model: str = GROQ_STT_MODEL
+    stt_engine: str = "local"  # "local" (mlx-whisper, miễn phí, không giới hạn) | "groq"
+    local_stt_model: str = LOCAL_STT_MODEL
     api_key: str = ""  # Gemini
     model: str = GEMINI_DEFAULT_MODEL  # Gemini
     instructions: str = "You are a friendly, witty member of this voice chat."
@@ -168,6 +175,8 @@ class VoiceAIConfig:
 
     def public(self) -> dict[str, Any]:
         data = asdict(self)
+        data["local_stt_model"] = _local_size(self)
+        data["local_stt_backend"] = local_stt_backend()
         for name in SECRET_FIELDS:
             key = data.pop(name)
             data[f"has_{name}"] = bool(key)
@@ -265,6 +274,11 @@ async def groq_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> s
     async with _http().post(f"{GROQ_URL}/audio/transcriptions", data=form, headers=headers) as resp:
         data = await _check(resp, "Groq STT", cfg.stt_model)
 
+    return _clean_transcript(data)
+
+
+def _clean_transcript(data: dict[str, Any]) -> str:
+    """Bỏ đoạn Whisper cho là không có giọng nói và các câu "ảo giác" quen thuộc."""
     segments = data.get("segments")
     if segments:
         kept = [
@@ -281,6 +295,129 @@ async def groq_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> s
     if not re.search(r"\w", text):
         return ""
     return text
+
+
+# ----------------------------------------------------------------------
+# Whisper chạy trên máy: không tốn request Groq
+#   * Mac Apple Silicon: mlx-whisper (GPU Metal)
+#   * Windows / Linux / Mac Intel: faster-whisper (CUDA nếu có, không thì CPU int8)
+# ----------------------------------------------------------------------
+_local_stt_lock = asyncio.Lock()
+_local_stt_failed: str | None = None  # lý do không dùng được (để chỉ log một lần)
+_fw_models: dict[str, Any] = {}
+
+USE_MLX = sys.platform == "darwin" and platform.machine() == "arm64"
+LOCAL_STT_SIZES = ("small", "large-v3-turbo")
+MLX_REPOS = {
+    "small": "mlx-community/whisper-small-mlx",
+    "large-v3-turbo": "mlx-community/whisper-large-v3-turbo",
+}
+
+
+def _local_size(cfg: VoiceAIConfig) -> str:
+    """Tên model chung ("small" / "large-v3-turbo"); nhận cả tên repo mlx cũ."""
+    name = (cfg.local_stt_model or "").strip().lower()
+    for size in reversed(LOCAL_STT_SIZES):
+        if size in name:
+            return size
+    return LOCAL_STT_MODEL
+
+
+def local_stt_backend() -> str:
+    return "mlx-whisper" if USE_MLX else "faster-whisper"
+
+
+def _wav_to_float(wav: bytes) -> Any:
+    import io
+    import wave
+
+    import numpy as np
+
+    with wave.open(io.BytesIO(wav)) as reader:
+        frames = reader.readframes(reader.getnframes())
+    return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def _mlx_transcribe(size: str, wav: bytes, language: str | None, prompt: str) -> dict[str, Any]:
+    import mlx_whisper
+
+    return mlx_whisper.transcribe(
+        _wav_to_float(wav),
+        path_or_hf_repo=MLX_REPOS[size],
+        language=language,
+        initial_prompt=prompt or None,
+        condition_on_previous_text=False,
+        verbose=None,
+    )
+
+
+def _fw_model(size: str) -> Any:
+    model = _fw_models.get(size)
+    if model is not None:
+        return model
+    from faster_whisper import WhisperModel
+
+    try:
+        import ctranslate2
+
+        cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        cuda = False
+    if cuda:
+        try:
+            model = WhisperModel(size, device="cuda", compute_type="float16")
+            app_logger.info("Whisper local %s chạy trên GPU (CUDA).", size)
+        except Exception as exc:  # thiếu cuBLAS/cuDNN... → CPU
+            app_logger.warning("Không dùng được CUDA cho Whisper (%s), chạy CPU.", error_text(exc))
+            model = None
+    if model is None:
+        threads = max(1, min(8, (os.cpu_count() or 4)))
+        model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads)
+        app_logger.info("Whisper local %s chạy trên CPU (%d luồng).", size, threads)
+    _fw_models[size] = model
+    return model
+
+
+def _fw_transcribe(size: str, wav: bytes, language: str | None, prompt: str) -> dict[str, Any]:
+    model = _fw_model(size)
+    segments, _info = model.transcribe(
+        _wav_to_float(wav),
+        language=language,
+        initial_prompt=prompt or None,
+        beam_size=1,
+        condition_on_previous_text=False,
+        vad_filter=False,
+    )
+    return {
+        "segments": [
+            {"text": seg.text, "no_speech_prob": seg.no_speech_prob, "avg_logprob": seg.avg_logprob}
+            for seg in segments
+        ]
+    }
+
+
+async def local_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> str:
+    size = _local_size(cfg)
+    run = _mlx_transcribe if USE_MLX else _fw_transcribe
+    async with _local_stt_lock:  # một model, một lượt
+        data = await asyncio.to_thread(run, size, wav, cfg.stt_language, prompt[:200])
+    return _clean_transcript(data)
+
+
+async def transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> tuple[str, str]:
+    """Chuyển giọng nói → văn bản; trả ``(text, engine)``. Local lỗi thì dùng Groq."""
+    global _local_stt_failed
+    if cfg.stt_engine == "local" and _local_stt_failed is None:
+        try:
+            return await local_transcribe(cfg, wav, prompt), "local"
+        except ImportError as exc:
+            _local_stt_failed = f"{local_stt_backend()} chưa cài ({exc})"
+            app_logger.warning("Whisper local không dùng được: %s — dùng Groq.", _local_stt_failed)
+        except Exception as exc:
+            app_logger.warning("Whisper local lỗi (%s), lần này dùng Groq.", error_text(exc))
+    if not cfg.groq_api_key:
+        raise AIError("Cần Groq API key (Whisper local không dùng được)")
+    return await groq_transcribe(cfg, wav, prompt), "groq"
 
 
 async def groq_pick_model(cfg: VoiceAIConfig, exclude: set[str]) -> str | None:
@@ -508,7 +645,22 @@ async def warm_up(cfg: VoiceAIConfig) -> None:
             async with _http().get(url, headers={"Authorization": f"Bearer {cfg.groq_api_key}"} if cfg.provider == "groq" else {}) as resp:
                 await resp.read()
 
-    await asyncio.gather(edge(), api())
+    async def stt() -> None:
+        if cfg.stt_engine != "local":
+            return
+        import io
+        import wave
+
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(16000)
+            writer.writeframes(bytes(32000))
+        with contextlib.suppress(Exception):
+            await local_transcribe(cfg, buf.getvalue())
+
+    await asyncio.gather(edge(), api(), stt())
 
 
 def _norm(text: str) -> str:
@@ -721,6 +873,7 @@ class VoiceAI:
         timings: dict[str, float] = {}
         transcript = reply = ""
         model = None
+        stt_engine: str | None = None
         try:
             t0 = time.monotonic()
             if cfg.provider == "gemini":
@@ -730,7 +883,7 @@ class VoiceAI:
                     reply = ""
             else:
                 hint = ", ".join(w.strip() for w in re.split(r"[,;\n]", cfg.wake_words) if w.strip())
-                transcript = await groq_transcribe(cfg, wav, hint)
+                transcript, stt_engine = await transcribe(cfg, wav, hint)
                 timings["stt"] = time.monotonic() - t0
                 if not transcript:
                     return
@@ -739,7 +892,7 @@ class VoiceAI:
                     app_logger.info("🎙 %s: %s (không gọi tên, bỏ qua)", speaker, transcript)
                     history.append({"role": "user", "content": f"{speaker}: {transcript}"})
                     self._event(bot=bot.bot_id, speaker=speaker, seconds=round(seconds, 1),
-                                transcript=transcript, note="no wake word")
+                                transcript=transcript, note="no wake word", stt_engine=stt_engine)
                     return
                 t1 = time.monotonic()
                 note = f" {ADDRESS_NOTES[address]}" if address in ADDRESS_NOTES else ""
@@ -758,7 +911,7 @@ class VoiceAI:
             history.append({"role": "assistant", "content": reply})
         primary = cfg.groq_model if cfg.provider == "groq" else cfg.model
         event = self._event(bot=bot.bot_id, speaker=speaker, seconds=round(seconds, 1),
-                            transcript=transcript, reply=reply,
+                            transcript=transcript, reply=reply, stt_engine=stt_engine,
                             model=model if model and model != primary.strip() else None)
         if not reply:
             event["timings"] = {k: round(v, 2) for k, v in timings.items()}
