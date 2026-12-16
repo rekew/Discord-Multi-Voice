@@ -96,9 +96,8 @@ async def _stream_events(websocket: WebSocket) -> None:
         log_handler.remove_listener(on_log)
 
 
-@router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket) -> None:
-    """Xác thực JWT qua message đầu tiên rồi mở luồng realtime."""
+async def _authenticate(websocket: WebSocket) -> bool:
+    """Chấp nhận kết nối và xác thực JWT qua message đầu tiên ``{"type": "auth"}``."""
     await websocket.accept()
 
     try:
@@ -106,10 +105,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             websocket.receive_json(), timeout=AUTH_TIMEOUT_SECONDS
         )
     except WebSocketDisconnect:
-        return
+        return False
     except (asyncio.TimeoutError, ValueError, json.JSONDecodeError):
         await _reject(websocket)
-        return
+        return False
 
     token = (
         raw.get("token")
@@ -118,6 +117,40 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     )
     if not isinstance(token, str) or verify_token(token) is None:
         await _reject(websocket)
+        return False
+    return True
+
+
+@router.websocket("/ws/listen")
+async def listen_endpoint(websocket: WebSocket) -> None:
+    """Nghe trực tiếp: stream âm thanh bot nghe được trong voice tới trình duyệt."""
+    if not await _authenticate(websocket):
+        return
+    try:
+        raw = await asyncio.wait_for(websocket.receive_json(), timeout=AUTH_TIMEOUT_SECONDS)
+    except Exception:
+        with contextlib.suppress(Exception):
+            await websocket.close()
+        return
+    bot_id = raw.get("bot_id") if isinstance(raw, dict) and raw.get("type") == "listen" else None
+    if not isinstance(bot_id, str) or not bot_id:
+        with contextlib.suppress(Exception):
+            await websocket.send_json({"type": "error", "message": "Thiếu bot_id"})
+            await websocket.close()
+        return
+    from core.voice_monitor import stream_bot_audio
+
+    try:
+        await stream_bot_audio(websocket, bot_id)
+    finally:
+        with contextlib.suppress(Exception):
+            await websocket.close()
+
+
+@router.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket) -> None:
+    """Xác thực JWT qua message đầu tiên rồi mở luồng realtime."""
+    if not await _authenticate(websocket):
         return
 
     # Handler log cần event loop để đẩy log từ mọi thread tới dashboard
@@ -448,6 +481,16 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 /* ---------- Voice playback ---------- */
 .bot-details .playing { color: var(--green); font-weight: 600; }
 #audio-target { width: 100%; }
+#listen-bot { width: 100%; }
+#listen-volume { width: 100%; accent-color: var(--accent); }
+.listen-speakers{display:flex;flex-direction:column;gap:4px;}
+.listen-speaker{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);}
+.listen-speaker .av{width:28px;height:28px;border-radius:50%;flex:0 0 auto;object-fit:cover;background:var(--surface-3);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--text-muted);box-shadow:0 0 0 2px transparent;transition:box-shadow .12s;}
+.listen-speaker.talking .av{box-shadow:0 0 0 2px var(--green);}
+.listen-speaker .name{flex:1;min-width:0;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.listen-speaker .tag{font-size:10.5px;color:var(--text-faint);font-weight:600;}
+.listen-speaker .mute{min-height:28px;padding:3px 10px;font-size:12px;}
+.listen-speaker.muted .name{color:var(--text-faint);text-decoration:line-through;}
 
 /* ---------- Messages (DM inbox) ---------- */
 .inbox{display:grid;grid-template-columns:230px 320px minmax(0,1fr);gap:16px;height:calc(100vh - 300px);min-height:520px;}
@@ -875,6 +918,26 @@ input.invalid{border-color:var(--red) !important;}
 
           </div>
           <div class="tool-pane" data-tool-pane="sound" hidden>
+        <section class="panel" id="listen-panel">
+          <div class="panel-head"><h2 data-i18n="listen_title">Listen in</h2><span id="listen-status" class="badge badge-connecting hidden"></span></div>
+          <span class="hint" data-i18n="listen_hint">Hear the voice channel through a bot, live in this browser (about 0.2 s delay). The bot is undeafened while listening.</span>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_listen_bot">Listen through</span>
+              <select id="listen-bot"></select>
+            </label>
+            <button id="listen-btn" class="btn btn-primary" type="button">
+              <span class="spinner hidden" id="listen-spinner"></span>
+              <span class="ico" data-icon="volume"></span><span id="listen-btn-label" data-i18n="btn_listen_start">Listen</span>
+            </button>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_listen_volume">Volume</span>
+              <input id="listen-volume" type="range" min="0" max="200" value="100" step="5">
+            </label>
+          </div>
+          <div id="listen-speakers" class="listen-speakers"></div>
+        </section>
+
         <section class="panel" id="audio-panel">
           <div class="panel-head"><h2 data-i18n="audio_title">Voice Playback</h2></div>
           <div class="control-row">
@@ -1381,6 +1444,10 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Send message', lbl_channel_id: 'Channel ID', ph_text_channel: 'Text channel ID',
       lbl_message: 'Message', ph_message: 'Message content...', btn_send: 'Send',
       chat_all_title: 'Chat All', btn_send_all: 'Send to All',
+      listen_title: 'Listen in', listen_hint: 'Hear the voice channel through a bot, live in this browser (about 0.2 s delay). The bot is undeafened while listening.',
+      lbl_listen_bot: 'Listen through', btn_listen_start: 'Listen', btn_listen_stop: 'Stop listening', lbl_listen_volume: 'Volume',
+      listen_connecting: 'Connecting…', listen_live: 'Live', listen_waiting: 'Listening — nobody has spoken yet.', listen_no_bots: 'No bots in voice',
+      listen_mute: 'Mute', listen_unmute: 'Unmute', listen_bot_tag: 'bot', listen_ended: 'Listening stopped.',
       dm_title: 'Direct message', dm_hint: 'Sends a private message from one bot. The bot must share a server with the person (or they must allow DMs from anyone).',
       lbl_dm_bot: 'Send from', lbl_dm_user: 'User ID', ph_dm_user: 'Discord user ID, e.g. 123456789012345678', btn_dm_send: 'Send DM',
       dm_no_bots: 'No ready bots', err_dm_user: 'User ID must be 17–20 digits.', msg_dm_sent: 'DM sent.',
@@ -1568,6 +1635,10 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
       lbl_message: 'Nội dung', ph_message: 'Nội dung tin nhắn...', btn_send: 'Gửi',
       chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
+      listen_title: 'Nghe trực tiếp', listen_hint: 'Nghe voice channel qua một bot, trực tiếp trên trình duyệt (trễ khoảng 0.2 s). Bot sẽ được bỏ deaf khi nghe.',
+      lbl_listen_bot: 'Nghe qua', btn_listen_start: 'Nghe', btn_listen_stop: 'Dừng nghe', lbl_listen_volume: 'Âm lượng',
+      listen_connecting: 'Đang kết nối…', listen_live: 'Trực tiếp', listen_waiting: 'Đang nghe — chưa ai nói.', listen_no_bots: 'Không có bot trong voice',
+      listen_mute: 'Tắt tiếng', listen_unmute: 'Bật tiếng', listen_bot_tag: 'bot', listen_ended: 'Đã dừng nghe.',
       dm_title: 'Tin nhắn riêng', dm_hint: 'Gửi tin nhắn riêng từ một bot. Bot phải chung server với người nhận (hoặc người đó cho phép DM từ mọi người).',
       lbl_dm_bot: 'Gửi từ', lbl_dm_user: 'User ID', ph_dm_user: 'ID người dùng Discord, VD 123456789012345678', btn_dm_send: 'Gửi DM',
       dm_no_bots: 'Không có bot ready', err_dm_user: 'User ID phải gồm 17–20 chữ số.', msg_dm_sent: 'Đã gửi DM.',
@@ -2102,6 +2173,7 @@ input.invalid{border-color:var(--red) !important;}
     renderBots(bots);
     renderAudioTargets(bots);
     renderSoundboardTargets(bots);
+    renderListenBots(bots);
     renderInboxBots(bots);
     renderDmBots(bots);
     renderVoiceAiBots(bots);
@@ -3264,6 +3336,162 @@ input.invalid{border-color:var(--red) !important;}
       if (btn) { btn.focus(); }
     });
   }
+
+  /* ---------- Listen in (hear what a bot hears) ---------- */
+  var listenBot = $('listen-bot'), listenBtn = $('listen-btn'), listenBtnLabel = $('listen-btn-label'), listenSpinner = $('listen-spinner');
+  var listenVolume = $('listen-volume'), listenSpeakersEl = $('listen-speakers'), listenStatus = $('listen-status');
+  var LISTEN_RATE = 24000, LISTEN_BUFFER = 0.15;
+  var listen = {ws: null, ctx: null, gain: null, speakers: {}, order: [], botId: null, timer: null};
+  try { listenVolume.value = localStorage.getItem('mgl_listen_volume') || '100'; } catch (e) {}
+  function renderListenBots(bots){
+    var current = listenBot.value || listen.botId || '';
+    var inVoice = bots.filter(function(bot){ return bot.id && bot.ready && bot.is_in_voice; });
+    var html = inVoice.length ? inVoice.map(function(bot){
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      var where = bot.channel_name ? ' — ' + bot.channel_name : '';
+      return '<option value="' + esc(bot.id) + '">' + esc(name + where) + '</option>';
+    }).join('') : '<option value="">' + esc(t('listen_no_bots')) + '</option>';
+    if (listenBot.getAttribute('data-html') !== html) {
+      listenBot.innerHTML = html;
+      listenBot.setAttribute('data-html', html);
+    }
+    listenBot.value = current;
+    if (!listenBot.value && inVoice.length) { listenBot.value = String(inVoice[0].id); }
+    if (!listen.ws) { listenBtn.disabled = !inVoice.length; }
+  }
+  function setListenStatus(key, cls){
+    if (!key) { listenStatus.classList.add('hidden'); return; }
+    listenStatus.textContent = t(key);
+    listenStatus.className = 'badge ' + (cls || 'badge-connecting');
+  }
+  function renderListenSpeakers(){
+    if (!listen.ws) { listenSpeakersEl.innerHTML = ''; return; }
+    if (!listen.order.length) { listenSpeakersEl.innerHTML = '<span class="muted">' + esc(t('listen_waiting')) + '</span>'; return; }
+    listenSpeakersEl.innerHTML = listen.order.map(function(uid){
+      var sp = listen.speakers[uid];
+      var av = sp.avatar_url ? '<img class="av" alt="" src="' + esc(sp.avatar_url) + '">' : '<span class="av">' + esc(String(sp.name || '?').charAt(0).toUpperCase()) + '</span>';
+      return '<div class="listen-speaker' + (sp.muted ? ' muted' : '') + '" data-listen-user="' + esc(uid) + '">' + av
+        + '<span class="name">' + esc(sp.name || uid) + (sp.is_bot ? ' <span class="tag">' + esc(t('listen_bot_tag')) + '</span>' : '') + '</span>'
+        + '<button class="btn btn-sm mute" type="button" data-listen-mute="' + esc(uid) + '">' + esc(t(sp.muted ? 'listen_unmute' : 'listen_mute')) + '</button></div>';
+    }).join('');
+  }
+  function listenSpeaker(uid){
+    var sp = listen.speakers[uid];
+    if (!sp) {
+      sp = listen.speakers[uid] = {name: uid, next: 0, last: 0, muted: false, gain: listen.ctx.createGain()};
+      sp.gain.connect(listen.gain);
+      listen.order.push(uid);
+      renderListenSpeakers();
+    }
+    return sp;
+  }
+  function listenPlay(buf){
+    var view = new DataView(buf);
+    if (view.getUint8(0) !== 1 || buf.byteLength <= 9) { return; }
+    var uid = view.getBigUint64(1).toString();
+    var pcm = new Int16Array(buf.slice(9));
+    var ctx = listen.ctx, sp = listenSpeaker(uid);
+    var audio = ctx.createBuffer(1, pcm.length, LISTEN_RATE);
+    var data = audio.getChannelData(0);
+    for (var i = 0; i < pcm.length; i++) { data[i] = pcm[i] / 32768; }
+    var src = ctx.createBufferSource();
+    src.buffer = audio;
+    src.connect(sp.gain);
+    var now = ctx.currentTime;
+    // Small jitter buffer; resync if we fell behind or drifted too far ahead.
+    if (sp.next < now + 0.02 || sp.next > now + 1.0) { sp.next = now + LISTEN_BUFFER; }
+    src.start(sp.next);
+    sp.next += audio.duration;
+    sp.last = performance.now();
+  }
+  function listenTick(){
+    var now = performance.now();
+    Array.prototype.forEach.call(listenSpeakersEl.querySelectorAll('[data-listen-user]'), function(row){
+      var sp = listen.speakers[row.getAttribute('data-listen-user')];
+      row.classList.toggle('talking', !!sp && !sp.muted && now - sp.last < 250);
+    });
+  }
+  function listenUpdateButton(){
+    var on = !!listen.ws;
+    listenBtnLabel.textContent = t(on ? 'btn_listen_stop' : 'btn_listen_start');
+    listenBtn.classList.toggle('btn-primary', !on);
+    listenBtn.classList.toggle('btn-danger', on);
+    listenBot.disabled = on;
+  }
+  function listenStop(silent){
+    var ws = listen.ws;
+    listen.ws = null;
+    if (ws) {
+      try { ws.send(JSON.stringify({type: 'stop'})); } catch (e) {}
+      try { ws.close(); } catch (e) {}
+    }
+    if (listen.timer) { clearInterval(listen.timer); listen.timer = null; }
+    if (listen.ctx) { try { listen.ctx.close(); } catch (e) {} }
+    listen.ctx = null; listen.gain = null; listen.speakers = {}; listen.order = [];
+    setBusy(listenBtn, listenSpinner, false);
+    setListenStatus(null);
+    listenUpdateButton();
+    renderListenSpeakers();
+    if (!silent) { toast(t('listen_ended'), 'success'); }
+  }
+  function listenStart(){
+    var botId = listenBot.value;
+    if (!botId) { toast(t('listen_no_bots'), 'error'); return; }
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) { toast('Web Audio is not supported in this browser.', 'error'); return; }
+    listen.ctx = new Ctx();
+    listen.gain = listen.ctx.createGain();
+    listen.gain.gain.value = (parseFloat(listenVolume.value) || 100) / 100;
+    listen.gain.connect(listen.ctx.destination);
+    listen.botId = botId; listen.speakers = {}; listen.order = [];
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var ws = new WebSocket(proto + location.host + '/ws/listen');
+    ws.binaryType = 'arraybuffer';
+    listen.ws = ws;
+    setBusy(listenBtn, listenSpinner, true);
+    listenBtn.disabled = false;
+    setListenStatus('listen_connecting');
+    listenUpdateButton();
+    ws.onopen = function(){
+      ws.send(JSON.stringify({type: 'auth', token: token}));
+      ws.send(JSON.stringify({type: 'listen', bot_id: botId}));
+    };
+    ws.onmessage = function(event){
+      if (listen.ws !== ws) { return; }
+      if (typeof event.data !== 'string') { listenPlay(event.data); return; }
+      var msg; try { msg = JSON.parse(event.data); } catch (e) { return; }
+      if (msg.type === 'ready') {
+        setBusy(listenBtn, listenSpinner, false);
+        setListenStatus('listen_live', 'badge-voice');
+        renderListenSpeakers();
+        listen.timer = setInterval(listenTick, 120);
+      } else if (msg.type === 'speaker') {
+        var sp = listenSpeaker(String(msg.user_id));
+        sp.name = msg.name; sp.avatar_url = msg.avatar_url; sp.is_bot = msg.is_bot;
+        renderListenSpeakers();
+      } else if (msg.type === 'error') {
+        toast(msg.message || t('err_request_failed'), 'error');
+        listenStop(true);
+      }
+    };
+    ws.onclose = function(){ if (listen.ws === ws) { listenStop(false); } };
+    renderListenSpeakers();
+  }
+  listenBtn.addEventListener('click', function(){ if (listen.ws) { listenStop(false); } else { listenStart(); } });
+  listenVolume.addEventListener('input', function(){
+    if (listen.gain) { listen.gain.gain.value = (parseFloat(listenVolume.value) || 0) / 100; }
+    try { localStorage.setItem('mgl_listen_volume', listenVolume.value); } catch (e) {}
+  });
+  listenSpeakersEl.addEventListener('click', function(event){
+    var btn = event.target.closest('[data-listen-mute]');
+    if (!btn) { return; }
+    var sp = listen.speakers[btn.getAttribute('data-listen-mute')];
+    if (!sp) { return; }
+    sp.muted = !sp.muted;
+    sp.gain.gain.value = sp.muted ? 0 : 1;
+    renderListenSpeakers();
+  });
 
   /* ---------- Messages (DM inbox) ---------- */
   var inboxBotsEl = $('inbox-bots'), inboxConvosEl = $('inbox-convos'), inboxMessagesEl = $('inbox-messages');

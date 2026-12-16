@@ -52,6 +52,8 @@ VOICE_OP_CLIENT_DISCONNECT = 13
 
 # Utterance gửi cho callback: (user_id, wav 16 kHz mono, độ dài giây).
 UtteranceCallback = Callable[[int, bytes, float], Awaitable[None]]
+# Frame PCM 20 ms (48 kHz stereo s16) ngay khi giải mã — gọi trên thread đọc socket.
+FrameSink = Callable[[int, bytes], None]
 
 
 def pcm_to_wav(pcm: bytes, rate: int = 16000) -> bytes:
@@ -78,12 +80,17 @@ class _Speaker:
 
 
 class VoiceReceiver:
-    """Gắn vào một ``VoiceClient`` đã kết nối và gom câu nói theo người nói."""
+    """Gắn vào một ``VoiceClient`` đã kết nối, giải mã voice của từng người.
+
+    Hai kiểu tiêu thụ (có thể cùng lúc):
+    * ``on_utterance``: gom câu nói (Voice AI); người trong ``ignore_user_ids`` bị bỏ.
+    * ``frame_sinks``: nhận mọi frame 20 ms của mọi người (nghe trực tiếp).
+    """
 
     def __init__(
         self,
         vc: discord.VoiceClient,
-        on_utterance: UtteranceCallback,
+        on_utterance: UtteranceCallback | None = None,
         *,
         ignore_user_ids: Callable[[], set[int]] | None = None,
         silence_seconds: float = 0.8,
@@ -96,6 +103,7 @@ class VoiceReceiver:
         self.silence_seconds = silence_seconds
         self.min_seconds = min_seconds
         self.max_seconds = max_seconds
+        self.frame_sinks: list[FrameSink] = []
 
         self._loop = asyncio.get_running_loop()
         self._lock = threading.Lock()
@@ -192,9 +200,10 @@ class VoiceReceiver:
         self.stats["packets"] += 1
 
         seq, _timestamp, ssrc = struct.unpack_from(">HII", data, 2)
+        sinks = list(self.frame_sinks)
         with self._lock:
             user_id = self._ssrc_users.get(ssrc)
-        if user_id is not None and user_id in self.ignore_user_ids():
+        if user_id is not None and user_id in self.ignore_user_ids() and not sinks:
             self.stats["ignored"] += 1
             return
 
@@ -215,11 +224,16 @@ class VoiceReceiver:
                 self.stats["unknown_ssrc"] += 1
                 return
             user_id, opus = found
+            if not sinks and user_id in self.ignore_user_ids():
+                self.stats["ignored"] += 1
+                return
         else:
             opus = self._decrypt_dave(user_id, payload)
         if opus is None or opus == OPUS_SILENCE:
             return
 
+        collect = self.on_utterance is not None and user_id not in self.ignore_user_ids()
+        frames: list[bytes] = []
         with self._lock:
             speaker = self._speakers.get(ssrc)
             if speaker is None:
@@ -231,20 +245,27 @@ class VoiceReceiver:
                     return  # trùng hoặc đến muộn
                 # Bù gói mất (tối đa 5 frame) bằng packet loss concealment.
                 for _ in range(min(diff - 1, 5)):
-                    with_plc = speaker.decoder.decode(None, fec=False)
-                    speaker.pcm.extend(with_plc)
+                    frames.append(speaker.decoder.decode(None, fec=False))
             speaker.last_seq = seq
             try:
-                pcm = speaker.decoder.decode(opus, fec=False)
+                frames.append(speaker.decoder.decode(opus, fec=False))
             except Exception as exc:
                 self._warn_once("opus", "Opus decode lỗi: %s", exc)
                 return
             now = time.monotonic()
-            if not speaker.pcm:
-                speaker.started_at = now
-            speaker.pcm.extend(pcm)
+            if collect:
+                if not speaker.pcm:
+                    speaker.started_at = now
+                for frame in frames:
+                    speaker.pcm.extend(frame)
             speaker.last_packet_at = now
             self.stats["decoded"] += 1
+        for sink in sinks:
+            for frame in frames:
+                try:
+                    sink(user_id, frame)
+                except Exception as exc:
+                    self._warn_once("sink", "Lỗi frame sink: %s", exc)
 
     def _decrypt_transport(self, data: bytes) -> bytes | None:
         mode = self.vc._connection.mode
@@ -304,8 +325,10 @@ class VoiceReceiver:
     def _refresh_candidates(self) -> None:
         channel = getattr(self.vc, "channel", None)
         members = getattr(channel, "members", None) or []
-        ignore = self.ignore_user_ids()
-        self._candidates = [m.id for m in members if m.id not in ignore]
+        me = getattr(getattr(self.vc, "user", None), "id", None)
+        # Mọi người trong kênh (kể cả bot khác của mình, để nghe trực tiếp được);
+        # Voice AI tự bỏ qua người trong ignore_user_ids khi gom câu.
+        self._candidates = [m.id for m in members if m.id != me]
 
     def _decrypt_dave(self, user_id: int, payload: bytes) -> bytes | None:
         conn = self.vc._connection
@@ -357,7 +380,10 @@ class VoiceReceiver:
                 self._loop.create_task(self._emit(user_id, wav, seconds))
 
     async def _emit(self, user_id: int, wav: bytes, seconds: float) -> None:
+        handler = self.on_utterance
+        if handler is None:
+            return
         try:
-            await self.on_utterance(user_id, wav, seconds)
+            await handler(user_id, wav, seconds)
         except Exception:
             app_logger.exception("Lỗi xử lý câu nói của %s", user_id)

@@ -27,6 +27,7 @@ from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
 from core.tunnel import tunnel_manager
 from core.voice_ai import voice_ai
+from core.voice_hub import receiver_hub
 
 router: APIRouter = APIRouter(prefix="/api")
 
@@ -443,6 +444,7 @@ async def start(body: StartBody) -> dict[str, Any]:
 async def stop() -> dict[str, Any]:
     """Dừng toàn bộ bot."""
     voice_ai.stop_all()
+    receiver_hub.stop_all()
     await bot_manager.stop_all()
     return {"success": True, "message": "Đã dừng tất cả bots"}
 
