@@ -44,7 +44,7 @@ class StartBody(BaseModel):
 
     mode: Literal["normal", "auto_room"]
     channel_ids: list[str] = Field(default_factory=list)
-    delay: float = 5.0
+    delay: float = 0.0
     leader_count: int = 5
 
 
@@ -163,7 +163,7 @@ class ChatAllBody(BaseModel):
 
     channel_id: str
     message: str
-    delay: float = 1.0
+    delay: float = 0.0
 
 
 class SettingsBody(BaseModel):
