@@ -117,6 +117,8 @@ class VoiceAIConfigBody(BaseModel):
     groq_api_key: str | None = None
     groq_model: str | None = Field(default=None, max_length=100)
     stt_model: str | None = Field(default=None, max_length=100)
+    stt_engine: Literal["local", "groq"] | None = None
+    local_stt_model: str | None = Field(default=None, max_length=200)
     api_key: str | None = None
     model: str | None = Field(default=None, max_length=100)
     wake_words: str | None = Field(default=None, max_length=500)
