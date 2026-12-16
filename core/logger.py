@@ -154,6 +154,9 @@ def _configure_root_logger() -> None:
     logging.getLogger("discord.gateway").setLevel(logging.WARNING)
     for name in ("discord.voice_state", "discord.voice_client", "discord.player"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    # Voice AI: tải model (Hugging Face) và Whisper log mỗi request ở INFO.
+    for name in ("httpx", "httpx2", "httpcore", "huggingface_hub", "faster_whisper", "filelock"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 _configure_root_logger()
