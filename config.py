@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import secrets
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,8 +16,12 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 PROJECT_DIR = Path(__file__).resolve().parent
-ENV_FILE = PROJECT_DIR / ".env"
-START_STATE_FILE = PROJECT_DIR / "dashboard_state.json"
+# Dữ liệu riêng của người dùng (.env, token, state, log, model...). Mặc định là
+# thư mục project; Docker đặt DATA_DIR=/data (volume) để giữ qua các lần update.
+DATA_DIR = Path(os.getenv("DATA_DIR") or PROJECT_DIR)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+ENV_FILE = DATA_DIR / ".env"
+START_STATE_FILE = DATA_DIR / "dashboard_state.json"
 # OWNER_ID khi biến môi trường chưa được đặt chút nào (giá trị cũ hardcode
 # trong engine/self-bot). Đặt OWNER_ID="" trong .env nghĩa là tắt echo/DM.
 LEGACY_OWNER_ID = "1119601947683590145"
@@ -56,7 +61,17 @@ def first_run_setup() -> None:
     if ENV_FILE.exists():
         return
 
-    password = getpass.getpass("Đặt mật khẩu dashboard: ")
+    password = os.getenv("DASHBOARD_PASSWORD", "").strip()
+    if not password:
+        if sys.stdin is not None and sys.stdin.isatty():
+            password = getpass.getpass("Đặt mật khẩu dashboard: ")
+        else:
+            # Không có terminal (Docker/service): tạo mật khẩu ngẫu nhiên và in ra log.
+            password = secrets.token_urlsafe(9)
+            logger.warning(
+                "Chưa đặt DASHBOARD_PASSWORD — đã tạo mật khẩu dashboard: %s "
+                "(đổi trong Settings hoặc file %s)", password, ENV_FILE,
+            )
     jwt_secret = secrets.token_hex(32)
     ENV_FILE.write_text(
         f"DASHBOARD_PASSWORD={password}\nJWT_SECRET={jwt_secret}\n",

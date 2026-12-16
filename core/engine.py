@@ -32,6 +32,8 @@ StateListener = Callable[[BotState], Any]
 
 # Gốc project (thư mục chứa core/) để đường dẫn tương đối luôn ổn định
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Dữ liệu người dùng (token, cache audio...): DATA_DIR nếu có (Docker), không thì project.
+_DATA_DIR = Path(os.getenv("DATA_DIR") or _PROJECT_ROOT)
 
 TOKEN_CHECK_URL = "https://discord.com/api/v9/users/@me"
 TOKEN_CHECK_CONCURRENCY = 10
@@ -69,7 +71,7 @@ def _resolve_ffmpeg() -> str:
 
 
 FFMPEG_EXECUTABLE = _resolve_ffmpeg()
-AUDIO_CACHE_DIR = _PROJECT_ROOT / "audio_cache"
+AUDIO_CACHE_DIR = _DATA_DIR / "audio_cache"
 TTS_MAX_CHARS = 1000
 
 
@@ -289,7 +291,7 @@ def _resolve_tokens_path(filepath: str) -> Path:
     path = Path(filepath)
     if path.is_absolute():
         return path
-    return _PROJECT_ROOT / path
+    return _DATA_DIR / path
 
 
 # -----------------------------------------------------------------------------

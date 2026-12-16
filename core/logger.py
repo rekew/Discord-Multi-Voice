@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import logging
+import os
 from collections import deque
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -101,7 +102,7 @@ log_handler.setFormatter(logging.Formatter("%(message)s"))
 app_logger = logging.getLogger("DiscordVoice")
 
 
-LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
+LOG_DIR = Path(os.getenv("DATA_DIR") or Path(__file__).resolve().parent.parent) / "logs"
 LOG_FILE = LOG_DIR / "dashboard.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 3

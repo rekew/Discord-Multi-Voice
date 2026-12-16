@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 
 from core.engine import (
-    _PROJECT_ROOT,
+    _DATA_DIR,
     AUDIO_CACHE_DIR,
     bot_manager,
     detect_tts_language,
@@ -42,8 +42,8 @@ from core.voice_recv import VoiceReceiver
 if TYPE_CHECKING:
     from core.engine import Bot
 
-CONFIG_FILE = _PROJECT_ROOT / "voice_ai.json"
-CLIPS_DIR = _PROJECT_ROOT / "voice_clips"
+CONFIG_FILE = _DATA_DIR / "voice_ai.json"
+CLIPS_DIR = _DATA_DIR / "voice_clips"
 
 GROQ_URL = "https://api.groq.com/openai/v1"
 GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
@@ -69,7 +69,7 @@ SKIP_TOKEN = "<skip>"
 # edge-tts thường ~1.5 s; chậm hơn thế này thì chuyển sang TTS hệ thống.
 EDGE_TIMEOUT = 4.0
 
-PIPER_DIR = _PROJECT_ROOT / "piper_voices"
+PIPER_DIR = _DATA_DIR / "piper_voices"
 # Giọng Piper (offline, ~0.2 s) mặc định theo ngôn ngữ; tự tải lần đầu (~60 MB).
 PIPER_VOICES = {
     "ru": "ru_RU-irina-medium",
