@@ -48,9 +48,6 @@ READY_TIMEOUT_SECONDS = 120.0
 AUTO_ROOM_LEADER_TIMEOUT_SECONDS = 180.0
 
 
-# Mặc định khi BotManager chưa được inject owner từ dashboard/config
-# (OWNER_ID chưa đặt trong env): giữ hành vi cũ của bản hardcode.
-LEGACY_OWNER_ID = 1119601947683590145
 
 # Phát âm thanh: ffmpeg giải mã file -> Opus; file upload/TTS lưu tạm ở đây.
 
@@ -540,7 +537,6 @@ class Bot(discord.Client):
         self,
         token: str,
         channel_id: int,
-        owner_id_provider: Callable[[], int | None] | None = None,
     ) -> None:
         super().__init__()
         self.token_str: str = token
@@ -548,10 +544,6 @@ class Bot(discord.Client):
         # Guild đổi tên thành công gần nhất — để đổi nickname được cả khi
         # bot đã rời voice.
         self._last_rename_guild_id: int | None = None
-        # Đọc owner tại thời điểm xử lý tin nhắn qua provider do
-        # BotManager gắn (đọc BotManager.owner_id trực tiếp), nên thay
-        # đổi từ UI có hiệu lực ngay; không có provider = legacy default.
-        self._owner_id_provider: Callable[[], int | None] | None = owner_id_provider
         self.vc: discord.VoiceClient | None = None
         # Tuần tự hoá connect/play để hai lệnh phát cùng lúc không đua nhau mở voice.
         self._audio_lock: asyncio.Lock = asyncio.Lock()
@@ -568,13 +560,6 @@ class Bot(discord.Client):
     # ------------------------------------------------------------------
     # State helpers
     # ------------------------------------------------------------------
-    @property
-    def owner_id(self) -> int | None:
-        """Owner ID hiệu lực hiện tại (None = echo/DM owner tắt)."""
-        if self._owner_id_provider is not None:
-            return self._owner_id_provider()
-        return LEGACY_OWNER_ID
-
     @property
     def token_masked(self) -> str:
         """Trả token đã che, dùng để hiển thị trên dashboard."""
@@ -692,31 +677,6 @@ class Bot(discord.Client):
         )
         await self.join_vc()
         self.notify_state_change()
-
-    async def on_message(self, message: discord.Message) -> None:
-        """Lắng nghe lệnh chat đặc biệt ``<!nội dung>`` từ owner."""
-        if self.user is None or message.author.id == self.user.id:
-            return
-        # Đọc BotManager.owner_id tại thời điểm xử lý tin nhắn (qua
-        # provider) để thay đổi từ UI có hiệu lực ngay; None = echo tắt.
-        owner_id = self.owner_id
-        if owner_id is None or message.author.id != owner_id:
-            return
-
-        content = message.content.strip()
-        if not (content.startswith("<!") and content.endswith(">")):
-            return
-
-        msg_to_say = content[2:-1]
-        if not msg_to_say:
-            return
-
-        try:
-            # Delay ngẫu nhiên để tránh bot spam cùng 1 tích tắc
-            await asyncio.sleep(random.uniform(0.5, 2.5))
-            await message.channel.send(msg_to_say)
-        except Exception as exc:
-            app_logger.warning("Không thể echo tin nhắn (%s): %s", self.user, exc)
 
     async def on_voice_state_update(
         self,
@@ -1057,13 +1017,11 @@ class Bot(discord.Client):
     async def send_dm(self, user_id: int, content: str) -> bool:
         """Gửi DM tới một user bằng ``fetch_user`` → ``create_dm`` → send.
 
-        Bỏ qua (False) nếu chính bot này là user đích để tránh bot tự DM
-        chính chủ tài khoản của nó. Không bao giờ raise.
+        Bỏ qua (False) nếu user đích chính là tài khoản của bot. Không bao giờ raise.
         """
         if self.user is not None and self.user.id == user_id:
-            app_logger.info(
-                "Bỏ qua DM: bot %s chính là owner %s", self.user, user_id
-            )
+            self.error = "Không thể tự nhắn cho chính mình"
+            app_logger.info("Bỏ qua DM: %s là chính bot này", user_id)
             return False
         try:
             user = await self.fetch_user(user_id)
@@ -1325,10 +1283,6 @@ class BotManager:
         self.tokens: list[str] = []
         self.channel_ids: list[int] = []  # Hỗ trợ nhiều channel
         self.tokens_file: str = tokens_file
-        # Inject từ dashboard.py lúc boot + settings endpoint khi đổi
-        # (engine không import config). Mặc định legacy như bản cũ;
-        # dashboard sẽ ghi đè bằng giá trị từ env (None khi OWNER_ID="").
-        self.owner_id: int | None = LEGACY_OWNER_ID
         self.auto_filter_tokens: bool = True
         # Health song song (aligned) với self.tokens: status từng token +
         # thời điểm kiểm tra gần nhất của token đó.
@@ -1369,7 +1323,7 @@ class BotManager:
         self, token: str, channel_id: int, is_leader: bool = False
     ) -> Bot:
         """Tạo bot, gắn callback state và thêm vào danh sách quản lý."""
-        bot = Bot(token, channel_id, owner_id_provider=lambda: self.owner_id)
+        bot = Bot(token, channel_id)
         bot.is_leader = is_leader
         bot.on_state_change = self._dispatch_state
         self.bots.append(bot)

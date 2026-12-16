@@ -358,19 +358,6 @@ python self-bot.py
 
 Menu actions: toggle mic (`1`), camera (`2`), deafen (`3`), spam reaction (`4`), rename all (`5`), exit (`6`).
 
-<details>
-<summary><strong>Owner echo command (click to expand)</strong></summary>
-
-Accounts whose Discord user ID matches the configured `OWNER_ID` constant can make every bot echo a message by sending a chat message in this format:
-
-```text
-<!your message here>
-```
-
-Each bot waits a randomized 0.5–2.5 s before sending, which avoids clustering all sends in the same instant. Configure the owner ID directly in `self-bot.py` (`OWNER_ID`) and in `core/engine.py` for the dashboard's engine.
-
-</details>
-
 > [!NOTE]
 > The terminal CLI has no authentication layer — it can only be operated by someone with shell access to the machine. For remote access, use the web dashboard with its JWT login and (optionally) the Cloudflare tunnel.
 

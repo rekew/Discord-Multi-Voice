@@ -437,6 +437,8 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .modal label textarea,.modal label input{width:100%;}
 #chatall-message{width:100%;height:70px;resize:vertical;font-size:13px;}
 #chat-message{width:100%;height:80px;resize:vertical;}
+#dm-message{width:100%;height:80px;resize:vertical;}
+#dm-bot{width:100%;}
 
 /* ---------- Voice playback ---------- */
 .bot-details .playing { color: var(--green); font-weight: 600; }
@@ -777,6 +779,32 @@ input.invalid{border-color:var(--red) !important;}
           </div>
         </section>
 
+        <section class="panel" id="dm-panel">
+          <div class="panel-head"><h2 data-i18n="dm_title">Direct message</h2></div>
+          <span class="hint" data-i18n="dm_hint">Sends a private message from one bot. The bot must share a server with the person (or they must allow DMs from anyone).</span>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_dm_bot">Send from</span>
+              <select id="dm-bot"></select>
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_dm_user">User ID</span>
+              <input id="dm-user" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-i18n-ph="ph_dm_user" placeholder="Discord user ID, e.g. 123456789012345678">
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_message">Message</span>
+              <textarea id="dm-message" maxlength="2000" data-i18n-ph="ph_message" placeholder="Message content..."></textarea>
+            </label>
+          </div>
+          <div class="control-row">
+            <button id="dm-send" class="btn btn-primary btn-block" type="button">
+              <span class="spinner hidden" id="dm-spinner"></span>
+              <span class="ico" data-icon="send"></span><span data-i18n="btn_dm_send">Send DM</span>
+            </button>
+          </div>
+        </section>
+
         <section class="panel">
           <div class="panel-head"><h2 data-i18n="reaction_title">Discord Message Reaction</h2></div>
           <div class="control-row">
@@ -1070,16 +1098,12 @@ input.invalid{border-color:var(--red) !important;}
         <div class="panel-head">
           <div>
             <h2 data-i18n="settings_title">Settings</h2>
-            <div class="panel-sub" data-i18n="settings_subtitle">Owner, webhook and notifications</div>
+            <div class="panel-sub" data-i18n="settings_subtitle">Webhook and notifications</div>
           </div>
           <span class="logo-mark"><span class="ico" data-icon="settings"></span></span>
         </div>
         <div class="settings-group">
-          <div class="settings-group-title" data-i18n="settings_group_owner">Owner &amp; Webhook</div>
-          <label class="settings-field"><span data-i18n="settings_owner">Owner ID</span>
-            <input id="settings-owner" type="text" inputmode="numeric" autocomplete="off" data-i18n-ph="ph_snowflake" placeholder="e.g. 123456789012345678">
-            <span class="hint" data-i18n="settings_owner_hint">Numeric Discord user ID (snowflake, 17–20 digits). Powers the &lt;!message&gt; echo command and receiving the new tunnel link by DM.</span>
-          </label>
+          <div class="settings-group-title" data-i18n="settings_group_webhook">Webhook</div>
           <div class="settings-field">
             <span class="field-label" data-i18n="settings_webhook">Discord Webhook URL</span>
             <span class="webhook-row">
@@ -1092,14 +1116,6 @@ input.invalid{border-color:var(--red) !important;}
         </div>
         <div class="settings-group">
           <div class="settings-group-title" data-i18n="settings_group_notify">Notifications &amp; automation</div>
-          <label class="switch-row">
-            <input id="settings-notify-dm" class="switch-input" type="checkbox">
-            <span class="switch-track"></span>
-            <span class="switch-text">
-              <span class="switch-label" data-i18n="settings_notify_dm">Notify new link via DM</span>
-              <span class="switch-hint" data-i18n="settings_notify_dm_hint">Send the new tunnel link to the Owner by direct message when it changes.</span>
-            </span>
-          </label>
           <label class="switch-row">
             <input id="settings-auto-filter" class="switch-input" type="checkbox">
             <span class="switch-track"></span>
@@ -1280,6 +1296,9 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Send message', lbl_channel_id: 'Channel ID', ph_text_channel: 'Text channel ID',
       lbl_message: 'Message', ph_message: 'Message content...', btn_send: 'Send',
       chat_all_title: 'Chat All', btn_send_all: 'Send to All',
+      dm_title: 'Direct message', dm_hint: 'Sends a private message from one bot. The bot must share a server with the person (or they must allow DMs from anyone).',
+      lbl_dm_bot: 'Send from', lbl_dm_user: 'User ID', ph_dm_user: 'Discord user ID, e.g. 123456789012345678', btn_dm_send: 'Send DM',
+      dm_no_bots: 'No ready bots', err_dm_user: 'User ID must be 17–20 digits.', msg_dm_sent: 'DM sent.',
       sb_title: 'Soundboard', sb_hint: 'Discord plays the sound for everyone in the channel. Click a sound to play it, 👂 to preview it here.',
       btn_sb_load: 'Refresh', lbl_sb_search: 'Search', ph_sb_search: 'Filter sounds by name',
       sb_empty: 'Sounds load automatically when a bot is in voice.',
@@ -1356,10 +1375,8 @@ input.invalid{border-color:var(--red) !important;}
       btn_confirm: 'Confirm', btn_cancel: 'Cancel',
       title_clear_logs: 'Clear logs',
       settings_title: 'Settings',
-      settings_subtitle: 'Owner, webhook and notifications',
-      settings_group_owner: 'Owner & Webhook',
-      settings_owner: 'Owner ID',
-      settings_owner_hint: 'Numeric Discord user ID (snowflake, 17–20 digits). Powers the <!message> echo command and receiving the new tunnel link by DM.',
+      settings_subtitle: 'Webhook and notifications',
+      settings_group_webhook: 'Webhook',
       settings_webhook: 'Discord Webhook URL',
       settings_webhook_hint: 'Leave the masked value untouched to keep the saved webhook. Delete the content and save to clear it.',
       settings_webhook_saved: 'Webhook saved',
@@ -1367,14 +1384,11 @@ input.invalid{border-color:var(--red) !important;}
       btn_clear_webhook: 'Clear webhook',
       ph_webhook: 'https://discord.com/api/webhooks/...',
       settings_group_notify: 'Notifications & automation',
-      settings_notify_dm: 'Notify new link via DM',
-      settings_notify_dm_hint: 'Send the new tunnel link to the Owner by direct message when it changes.',
       settings_auto_filter: 'Auto-filter bad tokens on START',
       settings_auto_filter_hint: 'Remove invalid or expired tokens before starting the bots.',
       btn_save_settings: 'Save Settings',
       msg_settings_saved: 'Settings saved.',
       err_settings_save: 'Could not save settings. Please try again.',
-      err_owner_id_invalid: 'Owner ID must be 17–20 digits (or empty).',
       btn_filter_tokens: 'Filter invalid / expired tokens',
       filter_running: 'Filtering tokens…',
       confirm_filter_msg: 'Check all tokens now? Invalid or expired tokens will be removed from the list and moved to dead_tokens.txt. Locked tokens are kept in the list but excluded from launch. Tokens that could not be checked due to network errors will be kept.',
@@ -1464,6 +1478,9 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
       lbl_message: 'Nội dung', ph_message: 'Nội dung tin nhắn...', btn_send: 'Gửi',
       chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
+      dm_title: 'Tin nhắn riêng', dm_hint: 'Gửi tin nhắn riêng từ một bot. Bot phải chung server với người nhận (hoặc người đó cho phép DM từ mọi người).',
+      lbl_dm_bot: 'Gửi từ', lbl_dm_user: 'User ID', ph_dm_user: 'ID người dùng Discord, VD 123456789012345678', btn_dm_send: 'Gửi DM',
+      dm_no_bots: 'Không có bot ready', err_dm_user: 'User ID phải gồm 17–20 chữ số.', msg_dm_sent: 'Đã gửi DM.',
       sb_title: 'Soundboard', sb_hint: 'Discord phát âm thanh cho cả kênh. Bấm để phát, 👂 để nghe thử tại đây.',
       btn_sb_load: 'Làm mới', lbl_sb_search: 'Tìm', ph_sb_search: 'Lọc âm thanh theo tên',
       sb_empty: 'Âm thanh tự tải khi có bot trong voice.',
@@ -1540,10 +1557,8 @@ input.invalid{border-color:var(--red) !important;}
       btn_confirm: 'Xác nhận', btn_cancel: 'Hủy',
       title_clear_logs: 'Xóa log',
       settings_title: 'Cài đặt',
-      settings_subtitle: 'Owner, webhook và thông báo',
-      settings_group_owner: 'Owner & Webhook',
-      settings_owner: 'ID Owner',
-      settings_owner_hint: 'ID người dùng Discord dạng số (snowflake, 17–20 chữ số). Dùng cho lệnh echo <!message> và nhận link tunnel mới qua DM.',
+      settings_subtitle: 'Webhook và thông báo',
+      settings_group_webhook: 'Webhook',
       settings_webhook: 'URL Webhook Discord',
       settings_webhook_hint: 'Giữ nguyên giá trị đã che để giữ webhook đã lưu. Xóa nội dung rồi lưu để xóa webhook.',
       settings_webhook_saved: 'Đã lưu webhook',
@@ -1551,14 +1566,11 @@ input.invalid{border-color:var(--red) !important;}
       btn_clear_webhook: 'Xóa webhook',
       ph_webhook: 'https://discord.com/api/webhooks/...',
       settings_group_notify: 'Thông báo & tự động hóa',
-      settings_notify_dm: 'Thông báo link mới qua DM',
-      settings_notify_dm_hint: 'Gửi link tunnel mới cho Owner qua tin nhắn trực tiếp khi link thay đổi.',
       settings_auto_filter: 'Tự động lọc token lỗi khi START',
       settings_auto_filter_hint: 'Loại bỏ token không hợp lệ hoặc hết hạn trước khi khởi động bot.',
       btn_save_settings: 'Lưu cài đặt',
       msg_settings_saved: 'Đã lưu cài đặt.',
       err_settings_save: 'Không lưu được cài đặt. Vui lòng thử lại.',
-      err_owner_id_invalid: 'ID Owner phải gồm 17–20 chữ số (hoặc để trống).',
       btn_filter_tokens: 'Lọc token lỗi hết hạn',
       filter_running: 'Đang lọc token…',
       confirm_filter_msg: 'Kiểm tra toàn bộ token ngay? Token không hợp lệ hoặc hết hạn sẽ bị loại khỏi danh sách và chuyển vào dead_tokens.txt. Token bị khóa được giữ trong danh sách nhưng không dùng để khởi động. Token không kiểm tra được do lỗi mạng sẽ được giữ lại.',
@@ -1666,9 +1678,9 @@ input.invalid{border-color:var(--red) !important;}
   var deadGroup = $('dead-group'), deadHead = $('dead-head'), deadBody = $('dead-body');
   var deadTitle = $('dead-title'), deadRowsEl = $('dead-rows');
   var filterTokensBtn = $('filter-tokens'), filterSpinner = $('filter-spinner'), filterLabel = $('filter-label');
-  var settingsOwnerInput = $('settings-owner'), settingsWebhookInput = $('settings-webhook');
+  var settingsWebhookInput = $('settings-webhook');
   var webhookClearBtn = $('settings-webhook-clear'), webhookStatusEl = $('settings-webhook-status');
-  var notifyDmToggle = $('settings-notify-dm'), autoFilterToggle = $('settings-auto-filter');
+  var autoFilterToggle = $('settings-auto-filter');
   var saveSettingsBtn = $('save-settings'), settingsSpinner = $('settings-spinner');
   var enableTunnelToggle = $('settings-enable-tunnel'), autoStartToggle = $('settings-auto-start');
   var currentPwInput = $('settings-current-password'), newPwInput = $('settings-new-password');
@@ -1999,6 +2011,7 @@ input.invalid{border-color:var(--red) !important;}
     renderBots(bots);
     renderAudioTargets(bots);
     renderSoundboardTargets(bots);
+    renderDmBots(bots);
     renderVoiceAiBots(bots);
     if (!vaiLoaded) { loadVoiceAi(true); }
     renderRenamePick(bots);
@@ -2685,11 +2698,9 @@ input.invalid{border-color:var(--red) !important;}
   }
   function applySettings(settings){
     if (!settings || typeof settings !== 'object') { return; }
-    settingsOwnerInput.value = settings.owner_id || '';
     settingsMasked = settings.webhook_url_masked || '';
     webhookSet = !!settings.webhook_set;
     settingsWebhookInput.value = settingsMasked;
-    notifyDmToggle.checked = !!settings.notify_dm;
     autoFilterToggle.checked = !!settings.auto_filter_tokens;
     enableTunnelToggle.checked = !!settings.enable_tunnel;
     autoStartToggle.checked = !!settings.auto_start_bots;
@@ -2702,25 +2713,13 @@ input.invalid{border-color:var(--red) !important;}
       applySettings(data.settings || data);
     });
   }
-  settingsOwnerInput.addEventListener('input', function(){
-    settingsOwnerInput.classList.remove('invalid');
-  });
   webhookClearBtn.addEventListener('click', function(){
     settingsWebhookInput.value = '';
     settingsWebhookInput.focus();
   });
   saveSettingsBtn.addEventListener('click', function(){
-    var owner = settingsOwnerInput.value.trim();
-    if (owner && !/^\d{17,20}$/.test(owner)) {
-      settingsOwnerInput.classList.add('invalid');
-      settingsOwnerInput.focus();
-      toast(t('err_owner_id_invalid'), 'error');
-      return;
-    }
     var webhookValue = settingsWebhookInput.value.trim();
     var payload = {
-      owner_id: owner,
-      notify_dm: notifyDmToggle.checked,
       auto_filter_tokens: autoFilterToggle.checked,
       enable_tunnel: enableTunnelToggle.checked,
       auto_start_bots: autoStartToggle.checked
@@ -3171,6 +3170,43 @@ input.invalid{border-color:var(--red) !important;}
       if (btn) { btn.focus(); }
     });
   }
+
+  /* ---------- Direct message ---------- */
+  var dmBot = $('dm-bot'), dmUser = $('dm-user'), dmMessage = $('dm-message'), dmSend = $('dm-send'), dmSpinner = $('dm-spinner');
+  function renderDmBots(bots){
+    var current = dmBot.value;
+    var ready = bots.filter(function(bot){ return bot.id && bot.ready; });
+    var html = ready.length ? ready.map(function(bot){
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      return '<option value="' + esc(bot.id) + '">' + esc(name) + '</option>';
+    }).join('') : '<option value="">' + esc(t('dm_no_bots')) + '</option>';
+    if (dmBot.getAttribute('data-html') !== html) {
+      dmBot.innerHTML = html;
+      dmBot.setAttribute('data-html', html);
+    }
+    dmBot.value = current;
+    if (!dmBot.value && ready.length) { dmBot.value = String(ready[0].id); }
+    dmSend.disabled = !ready.length;
+  }
+  dmUser.addEventListener('input', function(){ dmUser.classList.remove('invalid'); });
+  dmSend.addEventListener('click', function(){
+    var userId = dmUser.value.trim();
+    var message = dmMessage.value.trim();
+    if (!/^\d{17,20}$/.test(userId)) { dmUser.classList.add('invalid'); toast(t('err_dm_user'), 'error'); return; }
+    if (!message) { toast(t('err_enter_message'), 'error'); return; }
+    if (!dmBot.value) { toast(t('dm_no_bots'), 'error'); return; }
+    setBusy(dmSend, dmSpinner, true);
+    apiWithStatus('/api/dm', 'POST', {bot_id: dmBot.value, user_id: userId, message: message}).then(function(res){
+      setBusy(dmSend, dmSpinner, false);
+      if (res.status !== 200 || !res.data || !res.data.success) { toast(audioErrorText(res.data), 'error'); return; }
+      dmMessage.value = '';
+      toast(t('msg_dm_sent'), 'success');
+    });
+  });
+  dmMessage.addEventListener('keydown', function(event){
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { dmSend.click(); }
+  });
 
   /* ---------- Soundboard ---------- */
   var sbTarget = $('sb-target'), sbLoad = $('sb-load'), sbSpinner = $('sb-spinner'), sbSearch = $('sb-search'), sbList = $('sb-list');

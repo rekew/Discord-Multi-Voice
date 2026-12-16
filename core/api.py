@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from config import DATA_DIR, ENV_FILE, config, configured_owner_id, save_start_state
+from config import DATA_DIR, ENV_FILE, config, save_start_state
 from core.auth import create_token
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
@@ -166,12 +166,18 @@ class ChatAllBody(BaseModel):
     delay: float = 0.0
 
 
+class DirectMessageBody(BaseModel):
+    """Body gửi tin nhắn riêng (DM) từ một bot tới một user."""
+
+    bot_id: str
+    user_id: str
+    message: str = Field(min_length=1, max_length=2000)
+
+
 class SettingsBody(BaseModel):
     """Body cập nhật cấu hình tùy chọn (trường thiếu = giữ nguyên)."""
 
-    owner_id: str | None = None
     webhook_url: str | None = None
-    notify_dm: bool | None = None
     auto_filter_tokens: bool | None = None
     auto_start_bots: bool | None = None
     enable_tunnel: bool | None = None
@@ -248,7 +254,7 @@ def _record_login_failure(ip: str) -> None:
     _login_failures.setdefault(ip, deque()).append(time.monotonic())
 
 
-OWNER_ID_PATTERN = re.compile(r"\d{17,20}")
+SNOWFLAKE_PATTERN = re.compile(r"\d{17,20}")
 
 
 def _mask_webhook(url: str) -> str:
@@ -262,10 +268,8 @@ def _settings_payload() -> dict[str, Any]:
     """Trả cấu hình tùy chọn an toàn (không bao giờ lộ webhook secret)."""
     webhook = getattr(config, "webhook_url", "") or ""
     return {
-        "owner_id": getattr(config, "owner_id", "") or "",
         "webhook_url_masked": _mask_webhook(webhook),
         "webhook_set": bool(webhook),
-        "notify_dm": bool(getattr(config, "notify_dm", True)),
         "auto_filter_tokens": bool(getattr(config, "auto_filter_tokens", True)),
         "auto_start_bots": bool(getattr(config, "auto_start_bots", False)),
         "enable_tunnel": bool(getattr(config, "enable_tunnel", True)),
@@ -508,6 +512,26 @@ async def chat_single(body: ChatSingleBody) -> dict[str, Any]:
     return {"success": True, "sent": 1 if sent else 0}
 
 
+@router.post("/dm")
+async def direct_message(body: DirectMessageBody) -> dict[str, Any]:
+    """Gửi DM tới một user (theo Discord user ID) bằng một bot được chọn."""
+    user_id = body.user_id.strip()
+    if not SNOWFLAKE_PATTERN.fullmatch(user_id):
+        raise HTTPException(status_code=400, detail="User ID phải gồm 17–20 chữ số")
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Tin nhắn trống")
+    bot = bot_manager._find_bot(body.bot_id)
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bot")
+    if not bot.is_ready():
+        raise HTTPException(status_code=400, detail="Bot chưa ready")
+    sent = await bot.send_dm(int(user_id), message)
+    if not sent:
+        raise HTTPException(status_code=400, detail=bot.error or "Gửi DM thất bại")
+    return {"success": True}
+
+
 @router.post("/chat/all")
 async def chat_all(body: ChatAllBody) -> dict[str, Any]:
     """Gửi tin nhắn bằng toàn bộ bot ready với delay giữa mỗi bot."""
@@ -649,7 +673,7 @@ async def voice_ai_update(body: VoiceAIConfigBody) -> dict[str, Any]:
     if "allowed_user_ids" in changes:
         ids = [s.strip() for s in changes["allowed_user_ids"] if s.strip()]
         for uid in ids:
-            if not OWNER_ID_PATTERN.fullmatch(uid):
+            if not SNOWFLAKE_PATTERN.fullmatch(uid):
                 raise HTTPException(status_code=400, detail=f"User ID không hợp lệ: {uid}")
         changes["allowed_user_ids"] = ids
     for secret in ("api_key", "groq_api_key"):
@@ -842,22 +866,9 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
     """
     updates: dict[str, str] = {}
 
-    if body.owner_id is not None:
-        owner_id = body.owner_id.strip()
-        if owner_id and not OWNER_ID_PATTERN.fullmatch(owner_id):
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "error": "OWNER_ID phải để trống hoặc là snowflake 17-20 chữ số"
-                },
-            )
-        updates["OWNER_ID"] = owner_id
-
     if body.webhook_url is not None and not body.webhook_url.startswith("•"):
         updates["WEBHOOK_URL"] = body.webhook_url.strip()
 
-    if body.notify_dm is not None:
-        updates["NOTIFY_DM"] = "true" if body.notify_dm else "false"
     if body.auto_filter_tokens is not None:
         updates["AUTO_FILTER_TOKENS"] = (
             "true" if body.auto_filter_tokens else "false"
@@ -876,7 +887,6 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
         _chmod_secret(ENV_FILE)
         config.reload()
         # Đồng bộ xuống engine ngay (engine không import config)
-        bot_manager.owner_id = configured_owner_id()
         bot_manager.auto_filter_tokens = bool(config.auto_filter_tokens)
         app_logger.info(
             "Đã cập nhật cấu hình từ dashboard: %s", ", ".join(sorted(updates))
