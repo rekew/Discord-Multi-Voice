@@ -303,6 +303,16 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .mode-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .bulk-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;}
 .bulk-grid .btn{min-height:36px;font-size:12px;}
+.rename-pick-head{display:flex;align-items:center;gap:10px;margin:4px 0 6px;font-size:12px;color:var(--text-muted);}
+.rename-pick-head .spacer{flex:1;}
+.link-btn{background:none;border:none;padding:0;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;}
+.link-btn:hover{text-decoration:underline;}
+.rename-pick{display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow-y:auto;margin-bottom:10px;}
+.rename-pick:empty{display:none;}
+.pick-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:12px;cursor:pointer;max-width:100%;user-select:none;}
+.pick-chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px;}
+.pick-chip input{margin:0;width:auto;}
+.pick-chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);}
 
 /* ---------- Log console ---------- */
 .log-console{height:300px;overflow-y:auto;background:#0f1014;border:1px solid var(--border);border-radius:var(--radius);padding:10px;font-family:var(--mono);font-size:12px;line-height:1.55;}
@@ -668,10 +678,24 @@ input.invalid{border-color:var(--red) !important;}
             <label class="grow"><span data-i18n="lbl_rename">New nickname</span>
               <input id="rename-input" type="text" data-i18n-ph="ph_rename" placeholder="Enter nickname (reset = default)">
             </label>
+            <label><span data-i18n="lbl_rename_guild">Server ID (optional)</span>
+              <input id="rename-guild" type="text" inputmode="numeric" data-i18n-ph="ph_rename_guild" placeholder="Needed if bot is not in voice" style="width:200px">
+            </label>
+            <button id="rename-selected-btn" class="btn" type="button">
+              <span class="ico" data-icon="user"></span><span data-i18n="btn_rename_selected">Rename Selected</span>
+              (<span id="rename-selected-count">0</span>)
+            </button>
             <button id="rename-all-btn" class="btn" type="button">
               <span class="ico" data-icon="user"></span><span data-i18n="btn_rename_all">Rename All</span>
             </button>
           </div>
+          <div class="rename-pick-head">
+            <span data-i18n="lbl_rename_pick">Choose bots to rename</span>
+            <span class="spacer"></span>
+            <button id="rename-pick-all" class="link-btn" type="button" data-i18n="btn_select_all">Select all</button>
+            <button id="rename-pick-none" class="link-btn" type="button" data-i18n="btn_select_none">Clear</button>
+          </div>
+          <div id="rename-pick" class="rename-pick"></div>
         </section>
 
         <section class="panel">
@@ -1035,6 +1059,10 @@ input.invalid{border-color:var(--red) !important;}
       btn_stream_on: 'Stream On', btn_stream_off: 'Stream Off',
       lbl_stream: 'Stream', title_toggle_stream: 'Toggle stream',
       lbl_rename: 'New nickname', ph_rename: 'Enter nickname (reset = default)', btn_rename_all: 'Rename All',
+      lbl_rename_guild: 'Server ID (optional)', ph_rename_guild: 'Needed if bot is not in voice',
+      btn_rename_selected: 'Rename Selected', lbl_rename_pick: 'Choose bots to rename',
+      btn_select_all: 'Select all', btn_select_none: 'Clear',
+      err_select_bots: 'Select at least one bot.', confirm_rename_selected_msg: 'Rename the selected bots?',
       btn_move: 'Move', btn_chat: 'Chat',
       move_title: 'Move to voice channel', move_loading: 'Loading channels...', move_empty: 'No voice channels available.',
       chat_title: 'Send message', lbl_channel_id: 'Channel ID', ph_text_channel: 'Text channel ID',
@@ -1191,6 +1219,10 @@ input.invalid{border-color:var(--red) !important;}
       btn_stream_on: 'Bật Stream', btn_stream_off: 'Tắt Stream',
       lbl_stream: 'Luồng', title_toggle_stream: 'Bật/tắt phát trực tiếp',
       lbl_rename: 'Nickname mới', ph_rename: 'Nhập nickname (reset = mặc định)', btn_rename_all: 'Đổi tên tất cả',
+      lbl_rename_guild: 'Server ID (tuỳ chọn)', ph_rename_guild: 'Cần khi bot không ở trong voice',
+      btn_rename_selected: 'Đổi tên bot đã chọn', lbl_rename_pick: 'Chọn bot để đổi tên',
+      btn_select_all: 'Chọn tất cả', btn_select_none: 'Bỏ chọn',
+      err_select_bots: 'Chọn ít nhất một bot.', confirm_rename_selected_msg: 'Đổi tên các bot đã chọn?',
       btn_move: 'Di chuyển', btn_chat: 'Chat',
       move_title: 'Di chuyển tới voice channel', move_loading: 'Đang tải danh sách kênh...', move_empty: 'Không có voice channel khả dụng.',
       chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
@@ -1350,6 +1382,21 @@ input.invalid{border-color:var(--red) !important;}
   var leaderWrap = $('leader-wrap'), leaderCountInput = $('leader-count');
   var startBtn = $('start-btn'), stopBtn = $('stop-btn');
   var renameInput = $('rename-input'), renameAllBtn = $('rename-all-btn');
+  var renameSelectedBtn = $('rename-selected-btn'), renamePick = $('rename-pick');
+  var renameSelectedCount = $('rename-selected-count');
+  var renameSelection = {};
+  var renameGuild = $('rename-guild');
+  var RENAME_GUILD_KEY = 'mgl_rename_guild';
+  try { renameGuild.value = localStorage.getItem(RENAME_GUILD_KEY) || ''; } catch (e) {}
+  function renamePayload(name, extra){
+    var guild = renameGuild.value.trim();
+    try { localStorage.setItem(RENAME_GUILD_KEY, guild); } catch (e) {}
+    var payload = {name: name};
+    if (guild) { payload.guild_id = guild; }
+    for (var k in extra) { payload[k] = extra[k]; }
+    return payload;
+  }
+  var renamePickIds = [];
   var botsGrid = $('bots-grid'), botsCount = $('bots-count'), botEmpty = $('bot-empty');
   var logConsole = $('log-console'), clearLogsBtn = $('clear-logs');
   var tokenHead = $('token-head'), tokenBody = $('token-body'), tokenTextarea = $('token-textarea');
@@ -1691,7 +1738,59 @@ input.invalid{border-color:var(--red) !important;}
 
     renderBots(bots);
     renderAudioTargets(bots);
+    renderRenamePick(bots);
   }
+  function updateRenameCount(){
+    var n = renamePickIds.filter(function(id){ return renameSelection[id]; }).length;
+    renameSelectedCount.textContent = n;
+    renameSelectedBtn.disabled = n === 0;
+  }
+  function renderRenamePick(bots){
+    var ids = [];
+    var html = bots.filter(function(bot){ return bot.id && bot.ready; }).map(function(bot){
+      var id = String(bot.id);
+      ids.push(id);
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      var on = !!renameSelection[id];
+      return '<label class="pick-chip' + (on ? ' on' : '') + '" title="' + esc(name) + '">'
+        + '<input type="checkbox" data-pick-id="' + esc(id) + '"' + (on ? ' checked' : '') + '>'
+        + '<span>' + esc(name) + '</span></label>';
+    }).join('');
+    renamePickIds = ids;
+    if (renamePick.getAttribute('data-html') !== html) {
+      renamePick.innerHTML = html;
+      renamePick.setAttribute('data-html', html);
+    }
+    updateRenameCount();
+  }
+  function setRenamePick(on){
+    renamePickIds.forEach(function(id){ renameSelection[id] = on; });
+    if (lastSummary) { renderRenamePick((lastSummary.bots || []).filter(function(bot){ return !isDeadBot(bot); })); }
+  }
+  renamePick.addEventListener('change', function(event){
+    var box = event.target.closest('[data-pick-id]');
+    if (!box) { return; }
+    renameSelection[box.getAttribute('data-pick-id')] = box.checked;
+    box.parentNode.classList.toggle('on', box.checked);
+    renamePick.removeAttribute('data-html');
+    updateRenameCount();
+  });
+  $('rename-pick-all').addEventListener('click', function(){ setRenamePick(true); });
+  $('rename-pick-none').addEventListener('click', function(){ setRenamePick(false); });
+  renameSelectedBtn.addEventListener('click', function(){
+    var name = renameInput.value.trim();
+    if (!name) { toast(t('err_enter_nickname'), 'error'); return; }
+    var ids = renamePickIds.filter(function(id){ return renameSelection[id]; });
+    if (!ids.length) { toast(t('err_select_bots'), 'error'); return; }
+    askConfirm('confirm_rename_selected_msg').then(function(ok){
+      if (!ok) { return; }
+      api('/api/rename', 'POST', renamePayload(name, {bot_ids: ids})).then(function(data){
+        if (!data) { toast(t('err_request_failed'), 'error'); return; }
+        toast(t('msg_renamed').replace('{n}', data.affected), 'success');
+      });
+    });
+  });
   function statusOf(bot){
     if (bot.error) { return {label: t('status_error'), cls: 'badge-error'}; }
     if (bot.is_in_voice) { return {label: t('status_voice'), cls: 'badge-voice'}; }
@@ -1901,7 +2000,7 @@ input.invalid{border-color:var(--red) !important;}
     if (!name) { toast(t('err_enter_nickname'), 'error'); return; }
     askConfirm('confirm_rename_all_msg').then(function(ok){
       if (!ok) { return; }
-      api('/api/rename', 'POST', {name: name}).then(function(data){
+      api('/api/rename', 'POST', renamePayload(name, {})).then(function(data){
         if (!data) { toast(t('err_request_failed'), 'error'); return; }
         toast(t('msg_renamed').replace('{n}', data.affected), 'success');
       });

@@ -543,6 +543,9 @@ class Bot(discord.Client):
         super().__init__()
         self.token_str: str = token
         self.target_channel_id: int = channel_id
+        # Guild đổi tên thành công gần nhất — để đổi nickname được cả khi
+        # bot đã rời voice.
+        self._last_rename_guild_id: int | None = None
         # Đọc owner tại thời điểm xử lý tin nhắn qua provider do
         # BotManager gắn (đọc BotManager.owner_id trực tiếp), nên thay
         # đổi từ UI có hiệu lực ngay; không có provider = legacy default.
@@ -952,32 +955,63 @@ class Bot(discord.Client):
             self.notify_state_change()
             return False
 
-    async def rename(self, new_nick: str | None) -> bool:
-        """Đổi nickname; ``None`` hoặc ``"reset"`` để trả về tên mặc định."""
+    async def _resolve_rename_guild(
+        self, guild_id: int | None
+    ) -> discord.Guild | None:
+        """Tìm guild để đổi nickname (nickname là theo từng server).
+
+        Thứ tự: ``guild_id`` chỉ định → voice channel hiện tại → target
+        channel → guild đổi tên gần nhất → guild duy nhất bot đang ở.
+        """
+        if guild_id:
+            return self.get_guild(guild_id)
+
+        channel = self._current_voice_channel() or self.get_channel(
+            self.target_channel_id
+        )
+        if channel is None and self.target_channel_id:
+            try:
+                channel = await self.fetch_channel(self.target_channel_id)
+            except Exception as exc:
+                app_logger.debug(
+                    "Không fetch được channel %s: %s", self.target_channel_id, exc
+                )
+        guild = getattr(channel, "guild", None)
+        if guild is not None:
+            return guild
+
+        if self._last_rename_guild_id:
+            guild = self.get_guild(self._last_rename_guild_id)
+            if guild is not None:
+                return guild
+
+        guilds = list(self.guilds)
+        if len(guilds) == 1:
+            return guilds[0]
+        return None
+
+    async def rename(self, new_nick: str | None, guild_id: int | None = None) -> bool:
+        """Đổi nickname; ``None`` hoặc ``"reset"`` để trả về tên mặc định.
+
+        Không cần ở trong voice: truyền ``guild_id`` để chọn server.
+        """
         if new_nick is None or new_nick.lower() == "reset":
             target_nick: str | None = None
         else:
             target_nick = new_nick
 
         try:
-            channel = self._current_voice_channel() or self.get_channel(
-                self.target_channel_id
-            )
-            if channel is None:
-                try:
-                    channel = await self.fetch_channel(self.target_channel_id)
-                except Exception as exc:
-                    app_logger.debug(
-                        "Không fetch được channel %s: %s", self.target_channel_id, exc
-                    )
-
-            if channel is None:
-                self.error = "Không tìm thấy guild để đổi tên"
+            guild = await self._resolve_rename_guild(guild_id)
+            if guild is None:
+                self.error = (
+                    "Bot không ở trong server này"
+                    if guild_id
+                    else "Không xác định được server — nhập Server ID để đổi tên"
+                )
                 app_logger.warning("%s (%s)", self.error, self.user)
                 self.notify_state_change()
                 return False
 
-            guild = channel.guild
             me = guild.me
             if me is None:
                 self.error = "Không tìm thấy thành viên trong guild"
@@ -986,6 +1020,7 @@ class Bot(discord.Client):
                 return False
 
             await me.edit(nick=target_nick)
+            self._last_rename_guild_id = guild.id
             self.error = None
             app_logger.info(
                 "Đã đổi tên %s → %s", self.user, target_nick or "(mặc định)"
@@ -2076,15 +2111,30 @@ class BotManager:
         app_logger.info("Đã thả reaction %d/%d lần.", count, len(ready_bots))
         return count
 
-    async def rename_all(self, new_name: str) -> int:
-        """Đổi nickname cho toàn bộ bot ready; trả số bot thành công."""
-        ready_bots = [bot for bot in self.bots if bot.is_ready()]
+    async def rename_all(
+        self,
+        new_name: str,
+        bot_ids: list[int | str] | None = None,
+        guild_id: int | None = None,
+    ) -> int:
+        """Đổi nickname cho bot ready (toàn bộ, hoặc chỉ ``bot_ids``); trả số bot thành công."""
+        if bot_ids is None:
+            candidates = list(self.bots)
+        else:
+            candidates = []
+            for bot_id in bot_ids:
+                bot = self._find_bot(bot_id)
+                if bot is None:
+                    app_logger.warning("Không tìm thấy bot: %s", bot_id)
+                elif bot not in candidates:
+                    candidates.append(bot)
+        ready_bots = [bot for bot in candidates if bot.is_ready()]
         label = "mặc định" if new_name.lower() == "reset" else new_name
         app_logger.info("Đang đổi tên %d bot → '%s'...", len(ready_bots), label)
 
         count = 0
         for bot in ready_bots:
-            if await bot.rename(new_name):
+            if await bot.rename(new_name, guild_id):
                 count += 1
             # Delay an toàn
             await asyncio.sleep(1.0)
@@ -2092,13 +2142,15 @@ class BotManager:
         app_logger.info("Đổi tên thành công %d/%d bot.", count, len(ready_bots))
         return count
 
-    async def rename_single(self, bot_id: int | str, name: str) -> bool:
+    async def rename_single(
+        self, bot_id: int | str, name: str, guild_id: int | None = None
+    ) -> bool:
         """Đổi nickname cho một bot theo ID/token; trả về kết quả."""
         bot = self._find_bot(bot_id)
         if bot is None:
             app_logger.warning("Không tìm thấy bot: %s", bot_id)
             return False
-        return await bot.rename(name)
+        return await bot.rename(name, guild_id)
 
     async def move_bots(
         self, channel_id: int, bot_ids: list[int | str] | None = None

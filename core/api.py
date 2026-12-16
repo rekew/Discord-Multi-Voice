@@ -61,6 +61,8 @@ class RenameBody(BaseModel):
     """Body đổi nickname cho một hoặc toàn bộ bot."""
 
     bot_id: str | None = None
+    bot_ids: list[str] | None = None
+    guild_id: str | None = None
     name: str
 
 
@@ -417,11 +419,22 @@ async def toggle(body: ToggleBody) -> dict[str, Any]:
 @router.post("/rename")
 async def rename(body: RenameBody) -> dict[str, Any]:
     """Đổi nickname cho một bot hoặc toàn bộ bot."""
+    guild_id = (
+        _parse_int(body.guild_id.strip(), "guild_id")
+        if body.guild_id and body.guild_id.strip()
+        else None
+    )
     if body.bot_id is not None:
-        success = await bot_manager.rename_single(body.bot_id, body.name)
+        success = await bot_manager.rename_single(body.bot_id, body.name, guild_id)
         return {"success": True, "affected": 1 if success else 0}
 
-    affected = await bot_manager.rename_all(body.name)
+    if body.bot_ids is not None:
+        if not body.bot_ids:
+            raise HTTPException(status_code=400, detail="bot_ids không được để trống")
+        affected = await bot_manager.rename_all(body.name, body.bot_ids, guild_id)
+        return {"success": True, "affected": affected}
+
+    affected = await bot_manager.rename_all(body.name, guild_id=guild_id)
     return {"success": True, "affected": affected}
 
 
