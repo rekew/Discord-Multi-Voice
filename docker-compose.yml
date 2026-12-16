@@ -1,0 +1,26 @@
+# Discord Multi-Voice — run with Docker Desktop (macOS / Windows) or Docker (Linux).
+#
+#   First time:  copy .env.docker.example to .env.docker, set DASHBOARD_PASSWORD,
+#                then run  ./docker-update.sh  (macOS/Linux) or  docker-update.bat  (Windows).
+#   Update:      run the same script again — it pulls the newest image and restarts.
+#   Dashboard:   http://localhost:8080
+#
+# Everything personal (tokens, settings, logs, downloaded voice/Whisper models)
+# is stored in ./data next to this file and survives updates.
+services:
+  dashboard:
+    image: ghcr.io/rekew/discord-multi-voice:latest
+    # `docker compose build` builds from source instead of pulling (for development).
+    build: .
+    container_name: discord-multi-voice
+    restart: unless-stopped
+    ports:
+      - "${DASHBOARD_PORT:-8080}:8080"
+    volumes:
+      - ./data:/data
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+    stop_grace_period: 20s

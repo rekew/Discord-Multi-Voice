@@ -177,6 +177,27 @@ chmod +x run.sh
 > # detach with Ctrl+B, then D — re-attach with: tmux attach -t dashboard
 > ```
 
+### Docker (same setup on macOS and Windows)
+
+One image works everywhere, and an update is one command. You only need [Docker Desktop](https://www.docker.com/products/docker-desktop/); Python, ffmpeg and voices are inside the image.
+
+1. Put `docker-compose.yml`, `.env.docker.example` and `docker-update.sh` (macOS/Linux) or `docker-update.bat` (Windows) in a folder. You don't need the rest of the repository.
+2. The repository is private, so log in to GitHub's registry once. Use a GitHub token with the `read:packages` scope as the password:
+   ```bash
+   docker login ghcr.io -u YOUR_GITHUB_USERNAME
+   ```
+3. Run `./docker-update.sh`, or double-click `docker-update.bat` on Windows. The first run creates `.env.docker`; set `DASHBOARD_PASSWORD` in it, then run the script again.
+4. Open http://localhost:8080.
+
+**Updating:** run the same script again. It downloads the newest image, which every merge to `main` publishes through `.github/workflows/docker.yml`, and restarts the container.
+
+**Your data** (tokens, `.env`, settings, logs, downloaded voice and Whisper models) lives in `./data` next to the compose file and survives updates. To move from a native install, copy `tokens.txt`, `.env`, `dashboard_state.json`, `voice_ai.json` and `piper_voices/` into `./data`.
+
+> [!NOTE]
+> - Inside Docker, Voice AI transcribes speech on the CPU (`faster-whisper`). That's about 1–1.5 s per phrase instead of ~0.3 s natively on Apple Silicon. Use `run.sh` on a Mac if that matters to you.
+> - Text-to-speech uses Piper or edge-tts as usual. The "system voice" option uses `espeak-ng`, because the macOS and Windows voices aren't available in Linux.
+> - `Token Tools/` needs a real Chrome browser and isn't part of the image.
+
 ### Manual Setup
 
 ```bash

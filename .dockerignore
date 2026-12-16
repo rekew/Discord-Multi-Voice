@@ -1,0 +1,32 @@
+# Never bake secrets or personal data into the image — they live in the /data volume.
+.env
+.env.*
+tokens.txt*
+dead_tokens.txt
+token_details.csv
+dashboard_state.json
+voice_ai.json
+data/
+
+# Local caches / runtime files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+logs/
+audio_cache/
+voice_clips/
+piper_voices/
+*.log
+
+# Not needed inside the container
+.git/
+.github/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Token Tools/
+docs/
+run.bat
+run.sh

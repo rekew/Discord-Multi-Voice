@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from config import ENV_FILE, PROJECT_DIR, config, configured_owner_id, save_start_state
+from config import DATA_DIR, ENV_FILE, config, configured_owner_id, save_start_state
 from core.auth import create_token
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
@@ -301,7 +301,7 @@ def _system_status_payload() -> dict[str, Any]:
     except (AttributeError, OSError):
         load_avg = [0.0, 0.0, 0.0]
     try:
-        disk_free_mb = shutil.disk_usage(PROJECT_DIR).free // (1024 * 1024)
+        disk_free_mb = shutil.disk_usage(DATA_DIR).free // (1024 * 1024)
     except OSError:
         disk_free_mb = 0
     return {
@@ -757,7 +757,7 @@ def _dead_tokens_masked() -> list[str]:
     """
     tokens_path = Path(bot_manager.tokens_file)
     if not tokens_path.is_absolute():
-        tokens_path = PROJECT_DIR / tokens_path
+        tokens_path = DATA_DIR / tokens_path
     dead_path = tokens_path.with_name("dead_tokens.txt")
     try:
         lines = dead_path.read_text(encoding="utf-8").splitlines()
