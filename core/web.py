@@ -259,11 +259,23 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .stat-card.errors.has-errors .stat-value{color:var(--red);}
 
 /* ---------- Main grid ---------- */
-.main-grid{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;align-items:start;}
-.side-col{display:grid;gap:16px;position:sticky;top:16px;}
+.main-grid{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:16px;align-items:start;}
+/* Tool dock: tabs + one tool visible at a time, scrolls on its own. */
+.side-col{display:flex;flex-direction:column;gap:10px;position:sticky;top:16px;max-height:calc(100vh - 32px);min-height:0;}
+.tool-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:5px;flex:0 0 auto;}
+.tool-tab{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 4px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s;}
+.tool-tab .ico{width:18px;height:18px;}
+.tool-tab:hover{color:var(--text);background:var(--surface-3);}
+.tool-tab[aria-selected="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
+.tool-panes{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:var(--radius-lg);}
+.tool-pane{display:grid;gap:12px;}
+.tool-pane[hidden]{display:none;}
+.bots-panel{min-height:200px;}
+@media (max-width:520px){ .tool-tabs{grid-template-columns:repeat(3,minmax(0,1fr));} }
 @media (max-width:1180px){
   .main-grid{grid-template-columns:1fr;}
-  .side-col{position:static;}
+  .side-col{position:static;max-height:none;order:-1;}
+  .tool-panes{overflow:visible;}
   .bottom-grid{grid-template-columns:1fr;}
 }
 
@@ -288,7 +300,9 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .bot-details span{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;}
 .bot-details .ico{width:13px;height:13px;}
 .bot-error{color:var(--red);font-size:11.5px;background:rgba(242,63,67,.08);border:1px solid rgba(242,63,67,.35);border-radius:8px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.bot-controls{display:flex;gap:8px;margin-top:auto;}
+.bot-controls{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:auto;}
+.bot-controls .toggle-btn{flex-direction:column;gap:2px;min-width:0;padding:5px 2px;font-size:11px;}
+.bot-controls .toggle-btn > span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .toggle-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:1;min-height:36px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,color .15s;}
 .toggle-btn:hover{border-color:var(--accent);color:var(--text);}
 .toggle-btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
@@ -632,7 +646,7 @@ input.invalid{border-color:var(--red) !important;}
 
     <div class="tab-panel" id="panel-control" role="tabpanel" aria-labelledby="tab-control" tabindex="0">
     <main class="main-grid">
-      <section class="panel">
+      <section class="panel bots-panel">
         <div class="panel-head">
           <h2 data-i18n="bots_title">Bots</h2>
           <span class="count" id="bots-count">0</span>
@@ -645,6 +659,16 @@ input.invalid{border-color:var(--red) !important;}
       </section>
 
       <aside class="side-col">
+        <nav class="tool-tabs" role="tablist" aria-label="Tools">
+          <button type="button" class="tool-tab" role="tab" data-tool="session" aria-selected="true"><span class="ico" data-icon="play"></span><span data-i18n="tool_session">Session</span></button>
+          <button type="button" class="tool-tab" role="tab" data-tool="rename" aria-selected="false"><span class="ico" data-icon="user"></span><span data-i18n="tool_rename">Rename</span></button>
+          <button type="button" class="tool-tab" role="tab" data-tool="chat" aria-selected="false"><span class="ico" data-icon="message"></span><span data-i18n="tool_chat">Chat</span></button>
+          <button type="button" class="tool-tab" role="tab" data-tool="sound" aria-selected="false"><span class="ico" data-icon="volume"></span><span data-i18n="tool_sound">Sound</span></button>
+          <button type="button" class="tool-tab" role="tab" data-tool="soundboard" aria-selected="false"><span class="ico" data-icon="smile"></span><span data-i18n="tool_soundboard">Soundboard</span></button>
+          <button type="button" class="tool-tab" role="tab" data-tool="ai" aria-selected="false"><span class="ico" data-icon="mic"></span><span data-i18n="tool_ai">Voice AI</span></button>
+        </nav>
+        <div class="tool-panes">
+          <div class="tool-pane" data-tool-pane="session">
         <section class="panel">
           <div class="panel-head"><h2 data-i18n="controls_title">Controls</h2></div>
           <div class="control-row mode-row">
@@ -655,7 +679,7 @@ input.invalid{border-color:var(--red) !important;}
               </select>
             </label>
             <label><span data-i18n="lbl_delay">Delay (seconds)</span>
-              <input id="delay-input" type="number" value="5" min="0" step="0.5">
+              <input id="delay-input" type="number" value="0" min="0" step="0.5">
             </label>
           </div>
           <div class="control-row">
@@ -700,7 +724,13 @@ input.invalid{border-color:var(--red) !important;}
               <span class="ico" data-icon="screenOff"></span><span data-i18n="btn_stream_off">Stream Off</span>
             </button>
           </div>
-          <div class="control-row" style="margin-top:10px">
+        </section>
+
+          </div>
+          <div class="tool-pane" data-tool-pane="rename" hidden>
+        <section class="panel">
+          <div class="panel-head"><h2 data-i18n="rename_title">Rename bots</h2></div>
+          <div class="control-row">
             <label class="grow"><span data-i18n="lbl_rename">New nickname</span>
               <input id="rename-input" type="text" data-i18n-ph="ph_rename" placeholder="Enter nickname (reset = default)">
             </label>
@@ -723,7 +753,8 @@ input.invalid{border-color:var(--red) !important;}
           </div>
           <div id="rename-pick" class="rename-pick"></div>
         </section>
-
+          </div>
+          <div class="tool-pane" data-tool-pane="chat" hidden>
         <section class="panel">
           <div class="panel-head"><h2 data-i18n="chat_all_title">Chat All</h2></div>
           <div class="control-row">
@@ -731,7 +762,7 @@ input.invalid{border-color:var(--red) !important;}
               <input id="chatall-channel" type="text" data-i18n-ph="ph_text_channel" placeholder="Text channel ID">
             </label>
             <label><span data-i18n="lbl_delay">Delay (seconds)</span>
-              <input id="chatall-delay" type="number" value="1" min="0" step="0.1" style="width:110px">
+              <input id="chatall-delay" type="number" value="0" min="0" step="0.1" style="width:110px">
             </label>
           </div>
           <div class="control-row">
@@ -746,6 +777,24 @@ input.invalid{border-color:var(--red) !important;}
           </div>
         </section>
 
+        <section class="panel">
+          <div class="panel-head"><h2 data-i18n="reaction_title">Discord Message Reaction</h2></div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_message_link">Discord message link</span>
+              <input id="reaction-link" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_reaction_link" placeholder="https://discord.com/channels/.../.../...">
+            </label>
+          </div>
+          <div class="control-row">
+            <button id="reaction-send" class="btn btn-primary btn-block" type="button">
+              <span class="spinner hidden" id="reaction-spinner"></span>
+              <span class="ico" data-icon="send"></span>
+              <span data-i18n="btn_send_reaction">React with first emoji in message</span>
+            </button>
+          </div>
+        </section>
+
+          </div>
+          <div class="tool-pane" data-tool-pane="sound" hidden>
         <section class="panel" id="audio-panel">
           <div class="panel-head"><h2 data-i18n="audio_title">Voice Playback</h2></div>
           <div class="control-row">
@@ -795,6 +844,9 @@ input.invalid{border-color:var(--red) !important;}
         </section>
 
 
+
+          </div>
+          <div class="tool-pane" data-tool-pane="soundboard" hidden>
         <section class="panel" id="soundboard-panel">
           <div class="panel-head"><h2 data-i18n="sb_title">Soundboard</h2></div>
           <span class="hint" data-i18n="sb_hint">Discord plays the sound for everyone in the channel. Click a sound to play it, 👂 to preview it here.</span>
@@ -826,7 +878,8 @@ input.invalid{border-color:var(--red) !important;}
           </div>
           <div id="sb-list"><span class="muted" data-i18n="sb_empty">Sounds load automatically when a bot is in voice.</span></div>
         </section>
-
+          </div>
+          <div class="tool-pane" data-tool-pane="ai" hidden>
         <section class="panel" id="voice-ai-panel">
           <div class="panel-head"><h2 data-i18n="vai_title">Voice AI</h2></div>
           <span class="hint" data-i18n="vai_hint">The bot listens in voice, sends what people say to Gemini with your instructions, and speaks the answer.</span>
@@ -941,22 +994,8 @@ input.invalid{border-color:var(--red) !important;}
           <div id="vai-events" class="vai-events"></div>
         </section>
 
-        <section class="panel">
-          <div class="panel-head"><h2 data-i18n="reaction_title">Discord Message Reaction</h2></div>
-          <div class="control-row">
-            <label class="grow"><span data-i18n="lbl_message_link">Discord message link</span>
-              <input id="reaction-link" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_reaction_link" placeholder="https://discord.com/channels/.../.../...">
-            </label>
           </div>
-          <div class="control-row">
-            <button id="reaction-send" class="btn btn-primary btn-block" type="button">
-              <span class="spinner hidden" id="reaction-spinner"></span>
-              <span class="ico" data-icon="send"></span>
-              <span data-i18n="btn_send_reaction">React with first emoji in message</span>
-            </button>
-          </div>
-        </section>
-
+        </div>
       </aside>
     </main>
     </div>
@@ -1220,7 +1259,7 @@ input.invalid{border-color:var(--red) !important;}
       stats_mode: 'Mode', stats_uptime: 'Uptime', stats_tokens: 'Tokens',
       title_copy_tunnel: 'Copy tunnel URL', btn_copy: 'Copy', title_logout: 'Logout', btn_logout: 'Logout',
       stat_total: 'Total Bots', stat_online: 'Online', stat_in_voice: 'In Voice', stat_errors: 'Errors',
-      bots_title: 'Bots', no_bots: 'No bots yet',
+      bots_title: 'Bots', tool_session: 'Session', tool_rename: 'Rename', tool_chat: 'Chat', tool_sound: 'Playback', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Rename bots', no_bots: 'No bots yet',
       tab_control: 'Control', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings',
       controls_title: 'Controls',
       lbl_mode: 'Mode', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
@@ -1404,7 +1443,7 @@ input.invalid{border-color:var(--red) !important;}
       stats_mode: 'Chế độ', stats_uptime: 'Thời gian chạy', stats_tokens: 'Tổng Token',
       title_copy_tunnel: 'Copy URL tunnel', btn_copy: 'Copy', title_logout: 'Đăng xuất', btn_logout: 'Đăng xuất',
       stat_total: 'Tổng số Bot', stat_online: 'Online', stat_in_voice: 'Trong Voice', stat_errors: 'Lỗi',
-      bots_title: 'Bot', no_bots: 'Chưa có bot nào',
+      bots_title: 'Bot', tool_session: 'Phiên', tool_rename: 'Đổi tên', tool_chat: 'Chat', tool_sound: 'Phát', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Đổi tên bot', no_bots: 'Chưa có bot nào',
       tab_control: 'Điều khiển', tab_tokens: 'Token', tab_log: 'Nhật ký', tab_settings: 'Cài đặt',
       controls_title: 'Điều khiển',
       lbl_mode: 'Chế độ', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
@@ -3008,7 +3047,8 @@ input.invalid{border-color:var(--red) !important;}
   function focusAudioPanel(botId){
     audioTarget.value = botId;
     if (audioTarget.value !== botId) { audioTarget.value = ''; }
-    $('audio-panel').scrollIntoView({behavior: 'smooth', block: 'center'});
+    activateTool('sound');
+    $('audio-panel').scrollIntoView({behavior: 'smooth', block: 'nearest'});
     ttsText.focus({preventScroll: true});
   }
   function stopAudio(botId){
@@ -3170,6 +3210,7 @@ input.invalid{border-color:var(--red) !important;}
       setBusy(sbLoad, sbSpinner, false);
       if (res.status !== 200 || !res.data) { if (!silent) { toast(audioErrorText(res.data), 'error'); } return; }
       sbData = res.data;
+      if (!sbData.default || !sbData.default.length) { sbData.default = SB_DEFAULTS; }
       try { localStorage.setItem(SB_CACHE_KEY, JSON.stringify(sbData)); } catch (e) {}
       renderSoundboard();
     });
@@ -3451,6 +3492,27 @@ input.invalid{border-color:var(--red) !important;}
       refreshStatus();
     });
   });
+
+  /* ---------- Tool dock ---------- */
+  var TOOL_KEY = 'mgl_tool_tab';
+  var toolTabs = Array.prototype.slice.call(document.querySelectorAll('.tool-tab'));
+  function activateTool(name){
+    var exists = toolTabs.some(function(btn){ return btn.getAttribute('data-tool') === name; });
+    if (!exists) { name = 'session'; }
+    toolTabs.forEach(function(btn){
+      btn.setAttribute('aria-selected', btn.getAttribute('data-tool') === name ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tool-pane]'), function(pane){
+      pane.hidden = pane.getAttribute('data-tool-pane') !== name;
+    });
+    var panes = document.querySelector('.tool-panes');
+    if (panes) { panes.scrollTop = 0; }
+    try { localStorage.setItem(TOOL_KEY, name); } catch (e) {}
+  }
+  toolTabs.forEach(function(btn){
+    btn.addEventListener('click', function(){ activateTool(btn.getAttribute('data-tool')); });
+  });
+  try { activateTool(localStorage.getItem(TOOL_KEY) || 'session'); } catch (e) { activateTool('session'); }
 
   /* ---------- Init ---------- */
   injectAssets();
