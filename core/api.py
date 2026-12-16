@@ -141,6 +141,17 @@ class VoiceAIListenBody(BaseModel):
     enabled: bool
 
 
+class SoundboardPlayBody(BaseModel):
+    """Body phát soundboard (bot_id trống = mọi bot trong voice)."""
+
+    sound_id: str = Field(pattern=r"^\d{1,20}$")
+    source_guild_id: str | None = Field(default=None, pattern=r"^\d{1,20}$")
+    bot_id: str | None = None
+    count: int = Field(default=1, ge=1, le=500)
+    interval: float = Field(default=2.0, ge=0.3, le=300.0)
+    name: str | None = Field(default=None, max_length=100)
+
+
 class AudioStopBody(BaseModel):
     """Body dừng phát âm thanh (bot_id trống = toàn bộ bot)."""
 
@@ -565,6 +576,57 @@ async def audio_tts(body: TtsBody) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=detail) from exc
     played, targets = await bot_manager.play_audio(body.bot_id or None, path, body.volume)
     return _audio_result(played, targets, path)
+
+
+@router.get("/soundboard")
+async def soundboard_list(bot_id: str | None = None) -> dict[str, Any]:
+    """Âm thanh soundboard mặc định + của server (lấy qua một bot trong voice)."""
+    try:
+        data = await bot_manager.soundboard_sounds(bot_id or None)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Không lấy được soundboard: {exc}") from exc
+    if data is None:
+        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+    return data
+
+
+@router.post("/soundboard/play")
+async def soundboard_play(body: SoundboardPlayBody) -> dict[str, Any]:
+    """Phát một âm thanh soundboard bằng một bot hoặc mọi bot trong voice.
+
+    ``count`` > 1: lặp nền ``count`` lần, cách ``interval`` giây (xem /soundboard/status).
+    """
+    if body.count > 1:
+        targets = bot_manager.start_soundboard_loop(
+            body.bot_id or None, body.sound_id, body.source_guild_id or None,
+            body.count, body.interval, body.name,
+        )
+        if targets == 0:
+            raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+        return {"success": True, "started": True, "targets": targets, "progress": bot_manager.soundboard_progress}
+    played, targets = await bot_manager.play_soundboard(
+        body.bot_id or None, body.sound_id, body.source_guild_id or None
+    )
+    if targets == 0:
+        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+    errors = sorted({
+        bot.error for bot in bot_manager._audio_targets(body.bot_id or None)
+        if bot.error and bot.error.startswith("Soundboard")
+    })
+    return {"success": played > 0, "played": played, "targets": targets, "errors": errors[:3]}
+
+
+@router.get("/soundboard/status")
+async def soundboard_status() -> dict[str, Any]:
+    """Tiến độ vòng lặp soundboard hiện tại."""
+    return bot_manager.soundboard_progress
+
+
+@router.post("/soundboard/stop")
+async def soundboard_stop() -> dict[str, Any]:
+    """Dừng vòng lặp soundboard."""
+    stopped = bot_manager.stop_soundboard_loop()
+    return {"success": True, "stopped": stopped, "progress": bot_manager.soundboard_progress}
 
 
 @router.post("/audio/stop")

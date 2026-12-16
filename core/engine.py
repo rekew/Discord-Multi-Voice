@@ -1234,6 +1234,86 @@ class Bot(discord.Client):
         self.notify_state_change()
         return True
 
+    # ------------------------------------------------------------------
+    # Soundboard (Discord tự phát âm thanh, bot không cần stream audio)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _sound_info(sound: dict[str, Any], guild_id: int | None) -> dict[str, Any]:
+        return {
+            "sound_id": str(sound.get("sound_id")),
+            "name": sound.get("name") or "?",
+            "emoji_id": str(sound["emoji_id"]) if sound.get("emoji_id") else None,
+            "emoji_name": sound.get("emoji_name"),
+            "guild_id": str(guild_id) if guild_id else None,
+            "available": sound.get("available", True),
+        }
+
+    async def fetch_soundboard_sounds(self) -> dict[str, Any]:
+        """Âm thanh mặc định của Discord + âm thanh riêng của server bot đang ở."""
+        from discord.http import Route
+
+        defaults = await self.http.request(Route("GET", "/soundboard-default-sounds"))
+        channel = self._current_voice_channel() or self.get_channel(self.target_channel_id)
+        guild = getattr(channel, "guild", None)
+        guild_sounds: list[dict[str, Any]] = []
+        if guild is not None:
+            try:
+                data = await self.http.request(
+                    Route("GET", "/guilds/{guild_id}/soundboard-sounds", guild_id=guild.id)
+                )
+                items = data.get("items", []) if isinstance(data, dict) else (data or [])
+                guild_sounds = [self._sound_info(sound, guild.id) for sound in items]
+            except Exception as exc:
+                app_logger.warning("Không lấy được soundboard của server %s: %s", guild, exc)
+        return {
+            "guild_id": str(guild.id) if guild is not None else None,
+            "guild_name": getattr(guild, "name", None),
+            "guild": guild_sounds,
+            "default": [self._sound_info(sound, None) for sound in (defaults or [])],
+        }
+
+    async def play_soundboard(self, sound_id: int | str, source_guild_id: int | str | None) -> bool:
+        """Phát một âm thanh soundboard trong voice channel bot đang ở."""
+        from discord.http import Route
+
+        channel = self._current_voice_channel()
+        if channel is None:
+            self.error = "Bot chưa ở trong voice channel"
+            self.notify_state_change()
+            return False
+        payload: dict[str, Any] = {"sound_id": str(sound_id)}
+        if source_guild_id:
+            payload["source_guild_id"] = str(source_guild_id)
+        route = Route("POST", "/channels/{channel_id}/send-soundboard-sound", channel_id=channel.id)
+        try:
+            try:
+                await self.http.request(route, json=payload)
+            except discord.HTTPException:
+                # Discord không cho dùng soundboard khi đang tự mute/deaf: bỏ rồi thử lại.
+                me = channel.guild.me
+                voice = me.voice if me is not None else None
+                if voice is None or not (voice.self_mute or voice.self_deaf):
+                    raise
+                app_logger.info("Bỏ mute/deaf %s để dùng soundboard.", self.user)
+                await channel.guild.change_voice_state(
+                    channel=channel, self_mute=False, self_deaf=False, self_video=voice.self_video
+                )
+                await asyncio.sleep(0.5)
+                await self.http.request(route, json=payload)
+            self.error = None
+            return True
+        except discord.HTTPException as exc:
+            reason = getattr(exc, "text", "") or str(exc)
+            self.error = f"Soundboard: {reason}"
+            app_logger.warning("Soundboard thất bại cho %s: %s", self.user, reason)
+            self.notify_state_change()
+            return False
+        except Exception as exc:
+            self.error = f"Soundboard: {exc}"
+            app_logger.warning("Soundboard thất bại cho %s: %s", self.user, exc)
+            self.notify_state_change()
+            return False
+
 
 class BotManager:
     """Quản lý tập trung các bot cho web dashboard."""
@@ -1260,6 +1340,9 @@ class BotManager:
         self._starting: bool = False  # chống START trùng lặp (kể cả lúc đang lọc preflight)
         self.state_listeners: list[StateListener] = []
         self.active_mode: str = "idle"  # "idle" / "normal" / "auto_room"
+        # Soundboard lặp N lần (chạy nền, dừng được từ dashboard).
+        self._soundboard_task: asyncio.Task | None = None
+        self.soundboard_progress: dict[str, Any] = {"running": False, "done": 0, "total": 0}
         self.start_timestamp: float = time.time()
 
     # ------------------------------------------------------------------
@@ -1936,6 +2019,7 @@ class BotManager:
 
     async def stop_all(self) -> None:
         """Đóng toàn bộ bot và đưa hệ thống về trạng thái idle."""
+        self.stop_soundboard_loop()
         app_logger.info("Đang dừng %d bot...", len(self.bots))
         if self.bots:
             await asyncio.gather(
@@ -2299,6 +2383,91 @@ class BotManager:
         else:
             targets = list(self.bots)
         return sum(1 for bot in targets if bot.stop_audio())
+
+    async def soundboard_sounds(self, bot_id: int | str | None) -> dict[str, Any] | None:
+        """Danh sách soundboard, lấy qua bot chỉ định hoặc bot đầu tiên trong voice."""
+        targets = self._audio_targets(bot_id)
+        if not targets:
+            return None
+        return await targets[0].fetch_soundboard_sounds()
+
+    async def play_soundboard(
+        self, bot_id: int | str | None, sound_id: int | str, source_guild_id: int | str | None
+    ) -> tuple[int, int]:
+        """Phát soundboard bằng một bot hoặc mọi bot trong voice; trả ``(thành công, mục tiêu)``."""
+        targets = self._audio_targets(bot_id)
+        if not targets:
+            return 0, 0
+        results = await asyncio.gather(
+            *(bot.play_soundboard(sound_id, source_guild_id) for bot in targets),
+            return_exceptions=True,
+        )
+        played = sum(1 for result in results if result is True)
+        app_logger.info("Soundboard %s: %d/%d bot", sound_id, played, len(targets))
+        return played, len(targets)
+
+    def start_soundboard_loop(
+        self,
+        bot_id: int | str | None,
+        sound_id: int | str,
+        source_guild_id: int | str | None,
+        count: int,
+        interval: float,
+        name: str | None = None,
+    ) -> int:
+        """Phát soundboard ``count`` lần, cách nhau ``interval`` giây (chạy nền).
+
+        Trả số bot mục tiêu (0 = không có bot nào trong voice). Vòng cũ (nếu có) bị dừng.
+        """
+        targets = self._audio_targets(bot_id)
+        if not targets:
+            return 0
+        self.stop_soundboard_loop()
+        progress = {
+            "running": True, "done": 0, "total": count, "played": 0,
+            "targets": len(targets), "sound_id": str(sound_id), "name": name, "error": None,
+        }
+        self.soundboard_progress = progress
+
+        async def run() -> None:
+            try:
+                for index in range(count):
+                    played, total = await self.play_soundboard(bot_id, sound_id, source_guild_id)
+                    progress["done"] = index + 1
+                    progress["played"] += played
+                    progress["targets"] = total
+                    if total == 0:
+                        progress["error"] = "Không còn bot nào trong voice"
+                        break
+                    if played == 0:
+                        errors = {b.error for b in self._audio_targets(bot_id) if b.error}
+                        progress["error"] = next(iter(errors), "Soundboard thất bại")
+                        break
+                    if index + 1 < count:
+                        await asyncio.sleep(interval)
+            except asyncio.CancelledError:
+                progress["error"] = "Đã dừng"
+                raise
+            finally:
+                progress["running"] = False
+                app_logger.info(
+                    "Soundboard lặp xong: %d/%d lần (%s)",
+                    progress["done"], count, progress["error"] or "ok",
+                )
+
+        self._soundboard_task = asyncio.create_task(run())
+        app_logger.info(
+            "Soundboard lặp %d lần, cách %.1fs, %d bot: %s", count, interval, len(targets), name or sound_id
+        )
+        return len(targets)
+
+    def stop_soundboard_loop(self) -> bool:
+        task = self._soundboard_task
+        self._soundboard_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Tổng quan
