@@ -289,11 +289,12 @@ def _clean_transcript(data: dict[str, Any]) -> str:
         text = "".join(kept).strip()
     else:
         text = str(data.get("text", "")).strip()
+    raw = " ".join(str(seg.get("text", "")).strip() for seg in segments) if segments else text
     lowered = text.lower()
-    if any(phrase in lowered for phrase in WHISPER_HALLUCINATIONS):
-        return ""
-    if not re.search(r"\w", text):
-        return ""
+    if any(phrase in lowered for phrase in WHISPER_HALLUCINATIONS) or not re.search(r"\w", text):
+        text = ""
+    if not text and re.search(r"\w", raw or ""):
+        app_logger.info("Whisper bỏ qua (nghi tiếng ồn / không chắc): %s", raw[:120])
     return text
 
 
@@ -305,6 +306,11 @@ def _clean_transcript(data: dict[str, Any]) -> str:
 _local_stt_lock = asyncio.Lock()
 _local_stt_failed: str | None = None  # lý do không dùng được (để chỉ log một lần)
 _fw_models: dict[str, Any] = {}
+_fw_cuda_broken = False  # CUDA treo/lỗi lúc chạy → chỉ dùng CPU từ đó
+# Thời gian tối đa cho một câu (lần đầu cần tải/nạp model nên cho lâu hơn).
+LOCAL_STT_TIMEOUT = 10.0
+LOCAL_STT_FIRST_TIMEOUT = 300.0
+_local_loaded: set[str] = set()
 
 USE_MLX = sys.platform == "darwin" and platform.machine() == "arm64"
 LOCAL_STT_SIZES = ("small", "large-v3-turbo")
@@ -352,7 +358,8 @@ def _mlx_transcribe(size: str, wav: bytes, language: str | None, prompt: str) ->
 
 
 def _fw_model(size: str) -> Any:
-    model = _fw_models.get(size)
+    key = f"{size}:{'cpu' if _fw_cuda_broken else 'auto'}"
+    model = _fw_models.get(key)
     if model is not None:
         return model
     from faster_whisper import WhisperModel
@@ -360,12 +367,18 @@ def _fw_model(size: str) -> Any:
     try:
         import ctranslate2
 
-        cuda = ctranslate2.get_cuda_device_count() > 0
+        cuda = not _fw_cuda_broken and ctranslate2.get_cuda_device_count() > 0
     except Exception:
         cuda = False
     if cuda:
         try:
             model = WhisperModel(size, device="cuda", compute_type="float16")
+            # Nạp được model chưa chắc chạy được (thiếu cuBLAS/cuDNN chỉ lỗi khi
+            # chạy thật): thử ngay một đoạn im lặng.
+            import numpy as np
+
+            segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32), beam_size=1, language="en")
+            list(segments)
             app_logger.info("Whisper local %s chạy trên GPU (CUDA).", size)
         except Exception as exc:  # thiếu cuBLAS/cuDNN... → CPU
             app_logger.warning("Không dùng được CUDA cho Whisper (%s), chạy CPU.", error_text(exc))
@@ -374,7 +387,7 @@ def _fw_model(size: str) -> Any:
         threads = max(1, min(8, (os.cpu_count() or 4)))
         model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads)
         app_logger.info("Whisper local %s chạy trên CPU (%d luồng).", size, threads)
-    _fw_models[size] = model
+    _fw_models[key] = model
     return model
 
 
@@ -397,10 +410,30 @@ def _fw_transcribe(size: str, wav: bytes, language: str | None, prompt: str) -> 
 
 
 async def local_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> str:
+    global _fw_cuda_broken
     size = _local_size(cfg)
     run = _mlx_transcribe if USE_MLX else _fw_transcribe
+    first = size not in _local_loaded
+    if first:
+        app_logger.info("Đang nạp Whisper local %s (%s; lần đầu sẽ tải model)...", size, local_stt_backend())
+    timeout = LOCAL_STT_FIRST_TIMEOUT if first else LOCAL_STT_TIMEOUT
     async with _local_stt_lock:  # một model, một lượt
-        data = await asyncio.to_thread(run, size, wav, cfg.stt_language, prompt[:200])
+        started = time.monotonic()
+        try:
+            data = await asyncio.wait_for(
+                asyncio.to_thread(run, size, wav, cfg.stt_language, prompt[:200]), timeout
+            )
+        except asyncio.TimeoutError:
+            # Thread treo (thường do driver GPU) không dừng được: bỏ model đó, lần
+            # sau dùng CPU; câu này để Groq xử lý.
+            if not USE_MLX and not _fw_cuda_broken:
+                _fw_cuda_broken = True
+                app_logger.warning("Whisper local treo quá %.0fs — chuyển sang CPU.", timeout)
+            _local_loaded.discard(size)
+            raise
+    if first:
+        _local_loaded.add(size)
+        app_logger.info("Whisper local %s sẵn sàng (%.1fs).", size, time.monotonic() - started)
     return _clean_transcript(data)
 
 
@@ -413,6 +446,8 @@ async def transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> tuple[
         except ImportError as exc:
             _local_stt_failed = f"{local_stt_backend()} chưa cài ({exc})"
             app_logger.warning("Whisper local không dùng được: %s — dùng Groq.", _local_stt_failed)
+        except asyncio.TimeoutError:
+            app_logger.warning("Whisper local quá chậm, câu này dùng Groq.")
         except Exception as exc:
             app_logger.warning("Whisper local lỗi (%s), lần này dùng Groq.", error_text(exc))
     if not cfg.groq_api_key:
