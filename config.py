@@ -22,11 +22,6 @@ DATA_DIR = Path(os.getenv("DATA_DIR") or PROJECT_DIR)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ENV_FILE = DATA_DIR / ".env"
 START_STATE_FILE = DATA_DIR / "dashboard_state.json"
-# OWNER_ID khi biến môi trường chưa được đặt chút nào (giá trị cũ hardcode
-# trong engine/self-bot). Đặt OWNER_ID="" trong .env nghĩa là tắt echo/DM.
-LEGACY_OWNER_ID = "1119601947683590145"
-
-
 def _env_int(name: str, default: int) -> int:
     """Read an integer environment variable, falling back when invalid."""
     value = os.getenv(name)
@@ -97,9 +92,7 @@ class AppConfig:
     tokens_file: str = "tokens.txt"
     enable_tunnel: bool = True
     cloudflared_path: str = "/usr/local/bin/cloudflared"
-    owner_id: str = ""
     webhook_url: str = ""
-    notify_dm: bool = True
     auto_filter_tokens: bool = True
     auto_start_bots: bool = False
 
@@ -122,14 +115,7 @@ class AppConfig:
         self.cloudflared_path = os.getenv(
             "CLOUDFLARED_PATH", "/usr/local/bin/cloudflared"
         )
-        # Chưa đặt OWNER_ID chút nào -> dùng ID legacy; đặt "" -> tắt tính năng.
-        raw_owner_id = os.getenv("OWNER_ID")
-        if raw_owner_id is None:
-            self.owner_id = LEGACY_OWNER_ID
-        else:
-            self.owner_id = raw_owner_id.strip()
         self.webhook_url = (os.getenv("WEBHOOK_URL", "") or "").strip()
-        self.notify_dm = _env_bool("NOTIFY_DM", True)
         self.auto_filter_tokens = _env_bool("AUTO_FILTER_TOKENS", True)
         self.auto_start_bots = _env_bool("AUTO_START_BOTS", False)
 
@@ -163,14 +149,3 @@ def save_start_state(payload: dict) -> None:
 
 first_run_setup()
 config = AppConfig()
-
-
-def configured_owner_id() -> int | None:
-    """OWNER_ID hiệu lực dạng int để inject vào BotManager; rỗng/sai = None (tắt)."""
-    raw = (getattr(config, "owner_id", "") or "").strip()
-    if not raw.isdigit():
-        return None
-    try:
-        return int(raw)
-    except ValueError:
-        return None

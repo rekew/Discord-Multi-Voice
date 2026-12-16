@@ -13,12 +13,12 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
-from config import config, configured_owner_id, first_run_setup, load_start_state
+from config import config, first_run_setup, load_start_state
 from core.api import router as api_router
 from core.auth import auth_middleware
 from core.engine import bot_manager
 from core.logger import app_logger, log_handler
-from core.notify import attach_bot_manager, notify_new_url
+from core.notify import notify_new_url
 from core.tunnel import tunnel_manager
 from core.web import dashboard_route, websocket_endpoint
 
@@ -155,16 +155,13 @@ async def main() -> None:
     bot_manager.tokens_file = config.tokens_file
     bot_manager.load_tokens()
 
-    # Inject cấu hình sống vào engine (engine không import config):
-    # owner_id=None khi OWNER_ID="" (tắt), legacy khi env chưa đặt.
-    bot_manager.owner_id = configured_owner_id()
+    # Inject cấu hình sống vào engine (engine không import config).
     bot_manager.auto_filter_tokens = config.auto_filter_tokens
 
     loop = asyncio.get_running_loop()
     log_handler.set_loop(loop)
 
-    # Nối thông báo link tunnel mới (webhook + DM owner) trước khi tunnel start
-    attach_bot_manager(bot_manager)
+    # Nối thông báo link tunnel mới (webhook) trước khi tunnel start
     tunnel_manager.add_url_callback(notify_new_url)
     tunnel_manager.binary_path = config.cloudflared_path
 

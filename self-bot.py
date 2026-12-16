@@ -5,7 +5,6 @@ import logging
 import os
 import sys
 import csv
-import random
 from typing import List, Optional
 from colorama import Fore, Style, init
 
@@ -95,36 +94,6 @@ class VoiceClone(discord.Client):
         """Sự kiện khi bot login thành công."""
         logger.info(Fore.GREEN + f"[+] Logged in: {self.user} ({self.token_str[:6]}...)")
         await self.join_vc()
-
-    # ID duy nhất được phép dùng lệnh chat đồng loạt
-    OWNER_ID: int = 1119601947683590145 #TODO 
-
-    async def on_message(self, message):
-        """Lắng nghe lệnh chat đặc biệt."""
-        # Bỏ qua tin nhắn của chính mình
-        if message.author.id == self.user.id:
-            return
-
-        # Chỉ cho phép owner sử dụng lệnh chat đồng loạt
-        if message.author.id != self.OWNER_ID:
-            return
-
-        # Check pattern: <!Nội dung>
-        content = message.content.strip()
-        if content.startswith("<!") and content.endswith(">"):
-            msg_to_say = content[2:-1] # Lấy nội dung bên trong
-            
-            if msg_to_say:
-                try:
-                    # Delay ngẫu nhiên để tránh bot spam cùng 1 tích tắc
-                    delay = random.uniform(0.5, 2.5) 
-                    await asyncio.sleep(delay)
-                    
-                    # Gửi tin nhắn
-                    await message.channel.send(msg_to_say)
-                    # logger.info(f"[+] {self.user} echoed: {msg_to_say}") # Optional log
-                except Exception as e:
-                    pass # Im lặng nếu lỗi (thường là do không có quyền chat)
 
     async def on_voice_state_update(self, member, before, after) -> None:
         """Theo dõi khi bot bị server bot move sang channel khác (Auto-Room)."""
