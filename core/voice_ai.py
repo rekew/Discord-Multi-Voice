@@ -584,9 +584,14 @@ _piper_cache: dict[str, Any] = {}
 _piper_lock = asyncio.Lock()
 
 
+def is_piper_voice(voice: str | None) -> bool:
+    """Tên có dạng giọng Piper (vd ``en_US-amy-medium``)."""
+    return bool(re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}-[\w]+-(x_low|low|medium|high)", (voice or "").strip()))
+
+
 def _piper_voice_name(cfg: VoiceAIConfig, language: str) -> str:
     voice = cfg.tts_voice.strip()
-    if re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}-[\w]+-(x_low|low|medium|high)", voice):
+    if is_piper_voice(voice):
         return voice
     return PIPER_VOICES.get(language, PIPER_VOICES["en"])
 
@@ -619,19 +624,30 @@ def _piper_synth(voice: Any, text: str, out: Path) -> None:
         voice.synthesize_wav(text, wav)
 
 
+async def piper_tts(text: str, voice_name: str | None = None, language: str | None = None) -> Path:
+    """Đọc ``text`` bằng Piper ra file WAV. Raise khi Piper lỗi."""
+    if not is_piper_voice(voice_name):
+        lang = (language or "auto").lower()
+        if lang not in PIPER_VOICES:
+            lang = detect_tts_language(text) or "en"
+        voice_name = PIPER_VOICES.get(lang, PIPER_VOICES["en"])
+    voice = await _piper_voice(voice_name.strip())
+    AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    out = AUDIO_CACHE_DIR / f"tts-{int(time.time() * 1000)}-{secrets.token_hex(3)}.wav"
+    await asyncio.to_thread(_piper_synth, voice, text, out)
+    if not out.exists() or out.stat().st_size <= 44:
+        out.unlink(missing_ok=True)
+        raise RuntimeError("Piper trả về file rỗng")
+    return out
+
+
 async def speak_file(cfg: VoiceAIConfig, text: str) -> Path:
     """Piper (offline, nhanh) / edge-tts (online); lỗi thì dùng TTS hệ điều hành."""
     text = text[:1000]
     if cfg.tts_engine == "piper":
         language = cfg.tts_language if cfg.tts_language in PIPER_VOICES else (detect_tts_language(text) or "en")
         try:
-            voice = await _piper_voice(_piper_voice_name(cfg, language))
-            AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            out = AUDIO_CACHE_DIR / f"ai-{int(time.time() * 1000)}-{secrets.token_hex(3)}.wav"
-            await asyncio.to_thread(_piper_synth, voice, text, out)
-            if out.exists() and out.stat().st_size > 44:
-                return out
-            raise RuntimeError("Piper trả về file rỗng")
+            return await piper_tts(text, _piper_voice_name(cfg, language))
         except Exception as exc:
             app_logger.warning("Piper lỗi (%s), dùng TTS hệ thống.", error_text(exc))
     if cfg.tts_engine == "edge":

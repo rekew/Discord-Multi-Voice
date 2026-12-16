@@ -195,7 +195,7 @@ One image works everywhere, and an update is one command. You only need [Docker 
 
 > [!NOTE]
 > - Inside Docker, Voice AI transcribes speech on the CPU (`faster-whisper`). That's about 1–1.5 s per phrase instead of ~0.3 s natively on Apple Silicon. Use `run.sh` on a Mac if that matters to you.
-> - Text-to-speech uses Piper or edge-tts as usual. The "system voice" option uses `espeak-ng`, because the macOS and Windows voices aren't available in Linux.
+> - Text-to-speech uses Piper or edge-tts as usual. The macOS and Windows voices aren't available in Linux, so the dashboard's **Text to speech** box reads with Piper. `espeak-ng` is only used if you enter an espeak voice name, if Piper fails, or if you pick "System voice" in Voice AI.
 > - `Token Tools/` needs a real Chrome browser and isn't part of the image.
 
 ### Manual Setup
