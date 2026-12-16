@@ -37,8 +37,13 @@ if [ ! -d "$VENV_DIR" ]; then
     fi
     
     echo -e "${GREEN}[v] Venv đã được tạo.${NC}"
-    
-    # Install dependencies
+else
+    echo -e "${GREEN}[v] Sử dụng venv có sẵn.${NC}"
+fi
+
+# Install dependencies when missing, after a failed install, or when requirements.txt changed
+STAMP="$VENV_DIR/.requirements-installed"
+if [ ! -f "$STAMP" ] || [ "requirements.txt" -nt "$STAMP" ]; then
     if [ -f "requirements.txt" ]; then
         echo -e "${YELLOW}[*] Đang cài thư viện...${NC}"
         ./$VENV_DIR/bin/pip install --upgrade pip
@@ -48,13 +53,12 @@ if [ ! -d "$VENV_DIR" ]; then
              echo -e "${RED}[!] Cài đặt thư viện thất bại.${NC}"
              exit 1
         fi
+        touch "$STAMP"
         echo -e "${GREEN}[v] Cài đặt hoàn tất!${NC}"
     else
         echo -e "${RED}[!] Không tìm thấy requirements.txt${NC}"
         exit 1
     fi
-else
-    echo -e "${GREEN}[v] Sử dụng venv có sẵn.${NC}"
 fi
 
 # 4. Run Dashboard

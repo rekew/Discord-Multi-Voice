@@ -555,6 +555,8 @@ class Bot(discord.Client):
         self._audio_lock: asyncio.Lock = asyncio.Lock()
         self.is_connected: bool = False
         self.is_streaming: bool = False
+        # Voice AI đang nghe voice qua bot này (core/voice_ai.py đặt).
+        self.is_listening: bool = False
         self.moved_to_channel: int | None = None
         self.is_leader: bool = False
         self.error: str | None = None
@@ -663,6 +665,7 @@ class Bot(discord.Client):
             "is_video": is_video,
             "is_streaming": self.is_streaming,
             "is_playing": self.is_playing,
+            "is_listening": self.is_listening,
             "is_leader": self.is_leader,
             "error": self.error,
             "latency_ms": self.latency_ms,

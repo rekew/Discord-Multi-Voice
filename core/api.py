@@ -25,6 +25,7 @@ from core.auth import create_token
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
 from core.tunnel import tunnel_manager
+from core.voice_ai import voice_ai
 
 router: APIRouter = APIRouter(prefix="/api")
 
@@ -107,6 +108,35 @@ class TtsBody(BaseModel):
     voice: str | None = None
     language: Literal["auto", "en", "vi", "ru"] = "auto"
     volume: float = 1.0
+
+
+class VoiceAIConfigBody(BaseModel):
+    """Body cập nhật cấu hình Voice AI (trường thiếu = giữ nguyên)."""
+
+    provider: Literal["groq", "gemini"] | None = None
+    groq_api_key: str | None = None
+    groq_model: str | None = Field(default=None, max_length=100)
+    stt_model: str | None = Field(default=None, max_length=100)
+    api_key: str | None = None
+    model: str | None = Field(default=None, max_length=100)
+    wake_words: str | None = Field(default=None, max_length=500)
+    followup_seconds: float | None = Field(default=None, ge=0.0, le=120.0)
+    tts_engine: Literal["piper", "edge", "system"] | None = None
+    instructions: str | None = Field(default=None, max_length=8000)
+    allowed_user_ids: list[str] | None = None
+    auto_reply: bool | None = None
+    save_clips: bool | None = None
+    tts_language: Literal["auto", "en", "vi", "ru"] | None = None
+    tts_voice: str | None = Field(default=None, max_length=100)
+    volume: float | None = Field(default=None, ge=0.0, le=2.0)
+    silence_seconds: float | None = Field(default=None, ge=0.3, le=5.0)
+
+
+class VoiceAIListenBody(BaseModel):
+    """Body bật/tắt nghe voice cho một bot."""
+
+    bot_id: str
+    enabled: bool
 
 
 class AudioStopBody(BaseModel):
@@ -388,6 +418,7 @@ async def start(body: StartBody) -> dict[str, Any]:
 @router.post("/stop")
 async def stop() -> dict[str, Any]:
     """Dừng toàn bộ bot."""
+    voice_ai.stop_all()
     await bot_manager.stop_all()
     return {"success": True, "message": "Đã dừng tất cả bots"}
 
@@ -539,6 +570,57 @@ async def audio_stop(body: AudioStopBody) -> dict[str, Any]:
     """Dừng âm thanh đang phát trên một bot hoặc toàn bộ bot."""
     stopped = bot_manager.stop_audio(body.bot_id or None)
     return {"success": True, "stopped": stopped}
+
+
+@router.get("/voice-ai")
+async def voice_ai_status() -> dict[str, Any]:
+    """Cấu hình Voice AI (API key đã che), bot đang nghe và hội thoại gần đây."""
+    return voice_ai.status()
+
+
+@router.put("/voice-ai")
+async def voice_ai_update(body: VoiceAIConfigBody) -> dict[str, Any]:
+    """Lưu cấu hình Voice AI."""
+    changes = body.model_dump(exclude_none=True)
+    if "allowed_user_ids" in changes:
+        ids = [s.strip() for s in changes["allowed_user_ids"] if s.strip()]
+        for uid in ids:
+            if not OWNER_ID_PATTERN.fullmatch(uid):
+                raise HTTPException(status_code=400, detail=f"User ID không hợp lệ: {uid}")
+        changes["allowed_user_ids"] = ids
+    for secret in ("api_key", "groq_api_key"):
+        if secret in changes:
+            changes[secret] = changes[secret].strip()
+    voice_ai.update_config(changes)
+    app_logger.info("Đã cập nhật cấu hình Voice AI: %s", ", ".join(sorted(changes)))
+    return voice_ai.status()
+
+
+@router.post("/voice-ai/listen")
+async def voice_ai_listen(body: VoiceAIListenBody) -> dict[str, Any]:
+    """Bật/tắt nghe voice (và trả lời bằng AI) cho một bot."""
+    bot = bot_manager._find_bot(body.bot_id)
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bot")
+    if not body.enabled:
+        voice_ai.stop(bot)
+        return voice_ai.status()
+    if not bot.is_ready():
+        raise HTTPException(status_code=400, detail="Bot chưa ready")
+    try:
+        await voice_ai.start(bot)
+    except Exception as exc:
+        reason = str(exc) or type(exc).__name__
+        app_logger.error("Không bật nghe được cho %s: %s", bot.user, reason)
+        raise HTTPException(status_code=400, detail=reason) from exc
+    return voice_ai.status()
+
+
+@router.post("/voice-ai/clear")
+async def voice_ai_clear() -> dict[str, Any]:
+    """Xoá lịch sử hội thoại Voice AI."""
+    voice_ai.clear_history()
+    return voice_ai.status()
 
 
 @router.post("/reaction")
