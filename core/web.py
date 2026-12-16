@@ -428,6 +428,20 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .bot-details .playing { color: var(--green); font-weight: 600; }
 #audio-target { width: 100%; }
 
+/* ---------- Soundboard ---------- */
+#sb-target { width: 100%; }
+#sb-search { width: 100%; }
+.sb-group-title{margin:12px 0 6px;font-size:12px;color:var(--text-muted);font-weight:600;}
+.sb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;}
+.sb-sound{display:flex;align-items:center;gap:6px;min-width:0;padding:7px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;cursor:pointer;text-align:left;}
+.sb-sound:hover{border-color:var(--accent);}
+.sb-sound:disabled{opacity:.45;cursor:not-allowed;}
+.sb-sound .sb-emoji{flex:0 0 auto;width:20px;text-align:center;font-size:15px;line-height:1;}
+.sb-sound .sb-emoji img{width:18px;height:18px;vertical-align:middle;}
+.sb-sound .sb-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sb-sound .sb-preview{flex:0 0 auto;opacity:.55;padding:0 2px;}
+.sb-sound .sb-preview:hover{opacity:1;}
+.sb-sound.sb-flash{border-color:var(--green);}
 /* ---------- Voice AI ---------- */
 #vai-bot { width: 100%; }
 #vai-instructions{width:100%;height:110px;resize:vertical;}
@@ -780,6 +794,38 @@ input.invalid{border-color:var(--red) !important;}
           </div>
         </section>
 
+
+        <section class="panel" id="soundboard-panel">
+          <div class="panel-head"><h2 data-i18n="sb_title">Soundboard</h2></div>
+          <span class="hint" data-i18n="sb_hint">Discord plays the sound for everyone in the channel. Click a sound to play it, 👂 to preview it here.</span>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_audio_target">Play from</span>
+              <select id="sb-target"><option value="" data-i18n="opt_audio_all">All bots in voice</option></select>
+            </label>
+            <button id="sb-load" class="btn btn-primary" type="button">
+              <span class="spinner hidden" id="sb-spinner"></span>
+              <span class="ico" data-icon="refresh"></span><span data-i18n="btn_sb_load">Refresh</span>
+            </button>
+          </div>
+          <div class="control-row">
+            <label><span data-i18n="lbl_sb_count">Repeat (times)</span>
+              <input id="sb-count" type="number" value="1" min="1" max="500" step="1" style="width:110px">
+            </label>
+            <label><span data-i18n="lbl_sb_interval">Every (s)</span>
+              <input id="sb-interval" type="number" value="2" min="0.3" max="300" step="0.5" style="width:110px">
+            </label>
+            <button id="sb-stop" class="btn" type="button" disabled>
+              <span class="ico" data-icon="stop"></span><span data-i18n="btn_sb_stop">Stop</span>
+            </button>
+            <span id="sb-progress" class="muted"></span>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_sb_search">Search</span>
+              <input id="sb-search" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_sb_search" placeholder="Filter sounds by name">
+            </label>
+          </div>
+          <div id="sb-list"><span class="muted" data-i18n="sb_empty">Sounds load automatically when a bot is in voice.</span></div>
+        </section>
 
         <section class="panel" id="voice-ai-panel">
           <div class="panel-head"><h2 data-i18n="vai_title">Voice AI</h2></div>
@@ -1195,6 +1241,12 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Send message', lbl_channel_id: 'Channel ID', ph_text_channel: 'Text channel ID',
       lbl_message: 'Message', ph_message: 'Message content...', btn_send: 'Send',
       chat_all_title: 'Chat All', btn_send_all: 'Send to All',
+      sb_title: 'Soundboard', sb_hint: 'Discord plays the sound for everyone in the channel. Click a sound to play it, 👂 to preview it here.',
+      btn_sb_load: 'Refresh', lbl_sb_search: 'Search', ph_sb_search: 'Filter sounds by name',
+      sb_empty: 'Sounds load automatically when a bot is in voice.',
+      lbl_sb_count: 'Repeat (times)', lbl_sb_interval: 'Every (s)', btn_sb_stop: 'Stop',
+      sb_progress: '{name}: {done}/{total}', sb_progress_done: '{name}: done {done}/{total}', msg_sb_started: 'Playing {total} times on {n} bots.', sb_server: 'Server sounds — {name}', sb_default: 'Discord default sounds',
+      sb_no_server: 'This server has no custom sounds.', sb_no_match: 'No sounds match.', msg_sb_played: 'Played on {n}/{total} bots.',
       vai_title: 'Voice AI', vai_hint: 'The bot listens in voice, sends what people say to Gemini with your instructions, and speaks the answer.',
       lbl_vai_bot: 'Listening bot', btn_vai_start: 'Start listening', btn_vai_stop: 'Stop listening',
       lbl_vai_key: 'Gemini API key', ph_vai_key: 'Free key from aistudio.google.com', ph_vai_key_set: 'Saved ({key}) — type to replace',
@@ -1373,6 +1425,12 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
       lbl_message: 'Nội dung', ph_message: 'Nội dung tin nhắn...', btn_send: 'Gửi',
       chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
+      sb_title: 'Soundboard', sb_hint: 'Discord phát âm thanh cho cả kênh. Bấm để phát, 👂 để nghe thử tại đây.',
+      btn_sb_load: 'Làm mới', lbl_sb_search: 'Tìm', ph_sb_search: 'Lọc âm thanh theo tên',
+      sb_empty: 'Âm thanh tự tải khi có bot trong voice.',
+      lbl_sb_count: 'Lặp (lần)', lbl_sb_interval: 'Mỗi (s)', btn_sb_stop: 'Dừng',
+      sb_progress: '{name}: {done}/{total}', sb_progress_done: '{name}: xong {done}/{total}', msg_sb_started: 'Phát {total} lần trên {n} bot.', sb_server: 'Âm thanh của server — {name}', sb_default: 'Âm thanh mặc định của Discord',
+      sb_no_server: 'Server này chưa có âm thanh riêng.', sb_no_match: 'Không có âm thanh phù hợp.', msg_sb_played: 'Đã phát trên {n}/{total} bot.',
       vai_title: 'Voice AI', vai_hint: 'Bot nghe trong voice, gửi lời nói cho Gemini kèm hướng dẫn của bạn rồi đọc câu trả lời.',
       lbl_vai_bot: 'Bot nghe', btn_vai_start: 'Bắt đầu nghe', btn_vai_stop: 'Dừng nghe',
       lbl_vai_key: 'Gemini API key', ph_vai_key: 'Key miễn phí tại aistudio.google.com', ph_vai_key_set: 'Đã lưu ({key}) — nhập để thay',
@@ -1901,6 +1959,7 @@ input.invalid{border-color:var(--red) !important;}
 
     renderBots(bots);
     renderAudioTargets(bots);
+    renderSoundboardTargets(bots);
     renderVoiceAiBots(bots);
     if (!vaiLoaded) { loadVoiceAi(true); }
     renderRenamePick(bots);
@@ -3072,6 +3131,171 @@ input.invalid{border-color:var(--red) !important;}
       if (btn) { btn.focus(); }
     });
   }
+
+  /* ---------- Soundboard ---------- */
+  var sbTarget = $('sb-target'), sbLoad = $('sb-load'), sbSpinner = $('sb-spinner'), sbSearch = $('sb-search'), sbList = $('sb-list');
+  var sbData = null, sbPreview = null, sbLoading = false, sbPollTimer = null;
+  var sbCount = $('sb-count'), sbInterval = $('sb-interval'), sbStop = $('sb-stop'), sbProgress = $('sb-progress');
+  var SB_CACHE_KEY = 'mgl_soundboard_cache', SB_OPTS_KEY = 'mgl_soundboard_opts';
+  // Âm thanh mặc định của Discord (cố định) — hiện ngay, không cần tải.
+  var SB_DEFAULTS = [
+    {sound_id: '1', name: 'quack', emoji_name: '🦆'},
+    {sound_id: '2', name: 'airhorn', emoji_name: '🔊'},
+    {sound_id: '3', name: 'cricket', emoji_name: '🦗'},
+    {sound_id: '4', name: 'golf clap', emoji_name: '👏'},
+    {sound_id: '5', name: 'sad horn', emoji_name: '🎺'},
+    {sound_id: '7', name: 'ba dum tss', emoji_name: '🥁'}
+  ];
+  try { sbData = JSON.parse(localStorage.getItem(SB_CACHE_KEY) || 'null'); } catch (e) { sbData = null; }
+  if (!sbData || !sbData.default || !sbData.default.length) {
+    sbData = {guild_id: sbData && sbData.guild_id, guild_name: sbData && sbData.guild_name, guild: (sbData && sbData.guild) || [], default: SB_DEFAULTS};
+  }
+  try {
+    var sbOpts = JSON.parse(localStorage.getItem(SB_OPTS_KEY) || '{}');
+    if (sbOpts.count) { sbCount.value = sbOpts.count; }
+    if (sbOpts.interval) { sbInterval.value = sbOpts.interval; }
+  } catch (e) {}
+  function sbSaveOpts(){
+    try { localStorage.setItem(SB_OPTS_KEY, JSON.stringify({count: sbCount.value, interval: sbInterval.value})); } catch (e) {}
+  }
+  sbCount.addEventListener('change', sbSaveOpts);
+  sbInterval.addEventListener('change', sbSaveOpts);
+  function loadSoundboard(silent){
+    if (sbLoading) { return; }
+    sbLoading = true;
+    setBusy(sbLoad, sbSpinner, true);
+    var qs = sbTarget.value ? '?bot_id=' + encodeURIComponent(sbTarget.value) : '';
+    apiWithStatus('/api/soundboard' + qs, 'GET').then(function(res){
+      sbLoading = false;
+      setBusy(sbLoad, sbSpinner, false);
+      if (res.status !== 200 || !res.data) { if (!silent) { toast(audioErrorText(res.data), 'error'); } return; }
+      sbData = res.data;
+      try { localStorage.setItem(SB_CACHE_KEY, JSON.stringify(sbData)); } catch (e) {}
+      renderSoundboard();
+    });
+  }
+  function renderSoundboardTargets(bots){
+    var current = sbTarget.value;
+    var options = ['<option value="">' + esc(t('opt_audio_all')) + '</option>'];
+    bots.forEach(function(bot){
+      if (!bot.id || !bot.is_in_voice) { return; }
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      var where = bot.channel_name ? ' — ' + bot.channel_name : '';
+      options.push('<option value="' + esc(bot.id) + '">' + esc(name + where) + '</option>');
+    });
+    var html = options.join('');
+    if (sbTarget.getAttribute('data-html') !== html) {
+      sbTarget.innerHTML = html;
+      sbTarget.setAttribute('data-html', html);
+    }
+    sbTarget.value = current;
+    if (sbTarget.value !== current) { sbTarget.value = ''; }
+    // Tự tải (và làm mới cache) lần đầu có bot trong voice.
+    var anyInVoice = bots.some(function(bot){ return bot.id && bot.is_in_voice; });
+    if (anyInVoice && !sbFetchedOnce) { sbFetchedOnce = true; loadSoundboard(true); }
+  }
+  var sbFetchedOnce = false;
+  function sbEmoji(sound){
+    if (sound.emoji_id) {
+      return '<img alt="" loading="lazy" src="https://cdn.discordapp.com/emojis/' + esc(sound.emoji_id) + '.webp?size=32">';
+    }
+    return esc(sound.emoji_name || '🔊');
+  }
+  function sbButtons(sounds){
+    return sounds.map(function(sound){
+      return '<button class="sb-sound" type="button" data-sound="' + esc(sound.sound_id) + '" data-guild="' + esc(sound.guild_id || '') + '"'
+        + (sound.available === false ? ' disabled' : '') + ' title="' + esc(sound.name) + '">'
+        + '<span class="sb-emoji">' + sbEmoji(sound) + '</span>'
+        + '<span class="sb-name">' + esc(sound.name) + '</span>'
+        + '<span class="sb-preview" data-preview="' + esc(sound.sound_id) + '" title="Preview">👂</span>'
+        + '</button>';
+    }).join('');
+  }
+  function renderSoundboard(){
+    if (!sbData) { return; }
+    var q = sbSearch.value.trim().toLowerCase();
+    function match(sound){ return !q || String(sound.name).toLowerCase().indexOf(q) !== -1; }
+    var guildSounds = (sbData.guild || []).filter(match);
+    var defaults = (sbData.default || []).filter(match);
+    var html = '';
+    if (sbData.guild_id) {
+      html += '<div class="sb-group-title">' + esc(t('sb_server').replace('{name}', sbData.guild_name || sbData.guild_id)) + '</div>';
+      html += guildSounds.length ? '<div class="sb-grid">' + sbButtons(guildSounds) + '</div>'
+        : '<span class="muted">' + esc(t(q ? 'sb_no_match' : 'sb_no_server')) + '</span>';
+    }
+    html += '<div class="sb-group-title">' + esc(t('sb_default')) + '</div>';
+    html += defaults.length ? '<div class="sb-grid">' + sbButtons(defaults) + '</div>'
+      : '<span class="muted">' + esc(t('sb_no_match')) + '</span>';
+    sbList.innerHTML = html;
+  }
+  sbLoad.addEventListener('click', function(){ loadSoundboard(false); });
+  renderSoundboard();
+
+  function renderSbProgress(p){
+    if (!p || !p.total) { sbProgress.textContent = ''; sbStop.disabled = true; return; }
+    var key = p.running ? 'sb_progress' : 'sb_progress_done';
+    var text = t(key).replace('{name}', p.name || 'sound').replace('{done}', p.done).replace('{total}', p.total);
+    if (p.error && !p.running) { text += ' — ' + p.error; }
+    sbProgress.textContent = text;
+    sbStop.disabled = !p.running;
+  }
+  function pollSoundboard(){
+    if (sbPollTimer) { return; }
+    sbPollTimer = setInterval(function(){
+      api('/api/soundboard/status', 'GET').then(function(p){
+        renderSbProgress(p);
+        if (!p || !p.running) { clearInterval(sbPollTimer); sbPollTimer = null; }
+      });
+    }, 1000);
+  }
+  sbStop.addEventListener('click', function(){
+    api('/api/soundboard/stop', 'POST', {}).then(function(data){ if (data) { renderSbProgress(data.progress); } });
+  });
+  sbSearch.addEventListener('input', renderSoundboard);
+  sbList.addEventListener('click', function(event){
+    var preview = event.target.closest('[data-preview]');
+    if (preview) {
+      event.stopPropagation();
+      try {
+        if (sbPreview) { sbPreview.pause(); }
+        sbPreview = new Audio('https://cdn.discordapp.com/soundboard-sounds/' + preview.getAttribute('data-preview'));
+        sbPreview.volume = 0.6;
+        sbPreview.play().catch(function(){});
+      } catch (e) {}
+      return;
+    }
+    var button = event.target.closest('[data-sound]');
+    if (!button || button.disabled) { return; }
+    var count = Math.min(Math.max(parseInt(sbCount.value, 10) || 1, 1), 500);
+    var interval = Math.min(Math.max(parseFloat(sbInterval.value) || 2, 0.3), 300);
+    var nameEl = button.querySelector('.sb-name');
+    button.disabled = true;
+    apiWithStatus('/api/soundboard/play', 'POST', {
+      sound_id: button.getAttribute('data-sound'),
+      source_guild_id: button.getAttribute('data-guild') || null,
+      bot_id: sbTarget.value || null,
+      count: count,
+      interval: interval,
+      name: nameEl ? nameEl.textContent : null
+    }).then(function(res){
+      button.disabled = false;
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
+      if (res.data.started) {
+        renderSbProgress(res.data.progress);
+        pollSoundboard();
+        toast(t('msg_sb_started').replace('{total}', count).replace('{n}', res.data.targets), 'success');
+        return;
+      }
+      if (!res.data.played) {
+        toast((res.data.errors && res.data.errors[0]) || t('err_audio_failed'), 'error');
+        return;
+      }
+      button.classList.add('sb-flash');
+      setTimeout(function(){ button.classList.remove('sb-flash'); }, 600);
+      toast(t('msg_sb_played').replace('{n}', res.data.played).replace('{total}', res.data.targets), 'success');
+    });
+  });
 
   /* ---------- Voice AI ---------- */
   var vaiBot = $('vai-bot'), vaiListen = $('vai-listen'), vaiListenLabel = $('vai-listen-label'), vaiSpinner = $('vai-spinner');
