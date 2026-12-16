@@ -50,12 +50,12 @@ class ReceiverHub:
             async with bot._audio_lock:
                 vc = await bot._ensure_voice_client()
                 await bot._wait_for_dave(vc)
-            me = vc.guild.me if vc.guild else None
-            if me is not None and me.voice is not None and me.voice.self_deaf:
+            my_voice = bot.my_voice(vc.guild)
+            if my_voice is not None and my_voice.self_deaf:
                 # Discord sends no audio to a deafened account.
                 app_logger.info("Bỏ deaf %s để nghe được voice.", bot.user)
                 await vc.guild.change_voice_state(
-                    channel=vc.channel, self_mute=me.voice.self_mute, self_deaf=False
+                    channel=vc.channel, self_mute=my_voice.self_mute, self_deaf=False
                 )
             receiver = self._attach(bot.bot_id, vc, previous=receiver)
             if self._supervisor is None or self._supervisor.done():
