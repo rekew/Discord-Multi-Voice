@@ -428,6 +428,18 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .bot-details .playing { color: var(--green); font-weight: 600; }
 #audio-target { width: 100%; }
 
+/* ---------- Voice AI ---------- */
+#vai-bot { width: 100%; }
+#vai-instructions{width:100%;height:110px;resize:vertical;}
+.vai-switches{display:flex;flex-wrap:wrap;gap:8px 20px;margin:4px 0 10px;}
+.vai-events{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto;margin-top:6px;}
+.vai-event{border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.45;}
+.vai-event .who{color:var(--text-muted);font-size:11.5px;}
+.vai-event .said{color:var(--text);}
+.vai-event .reply{color:var(--accent);}
+.vai-event .err{color:var(--red);}
+.bot-details .listening { color: var(--accent); font-weight: 600; }
+
 /* ---------- Message reaction ---------- */
 .spinner{width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .7s linear infinite;display:inline-block;flex:0 0 auto;}
 @keyframes spin{to{transform:rotate(360deg);}}
@@ -768,6 +780,107 @@ input.invalid{border-color:var(--red) !important;}
           </div>
         </section>
 
+
+        <section class="panel" id="voice-ai-panel">
+          <div class="panel-head"><h2 data-i18n="vai_title">Voice AI</h2></div>
+          <span class="hint" data-i18n="vai_hint">The bot listens in voice, sends what people say to Gemini with your instructions, and speaks the answer.</span>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_vai_bot">Listening bot</span>
+              <select id="vai-bot"></select>
+            </label>
+            <button id="vai-listen" class="btn btn-primary" type="button">
+              <span class="spinner hidden" id="vai-spinner"></span>
+              <span class="ico" data-icon="mic"></span><span id="vai-listen-label" data-i18n="btn_vai_start">Start listening</span>
+            </button>
+          </div>
+          <div class="control-row">
+            <label><span data-i18n="lbl_vai_provider">AI provider</span>
+              <select id="vai-provider">
+                <option value="groq" data-i18n="opt_vai_groq">Groq (fast)</option>
+                <option value="gemini" data-i18n="opt_vai_gemini">Gemini (audio directly)</option>
+              </select>
+            </label>
+            <label class="grow"><span data-i18n="lbl_vai_wake">Wake words (empty = answer everything)</span>
+              <input id="vai-wake" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_vai_wake" placeholder="e.g. даш (matches Даша, Дашуля, Дашенька)">
+            </label>
+            <label><span data-i18n="lbl_vai_followup">Follow-up (s)</span>
+              <input id="vai-followup" type="number" value="20" min="0" max="120" step="5" style="width:90px">
+            </label>
+          </div>
+          <div class="control-row" id="vai-groq-row">
+            <label class="grow"><span data-i18n="lbl_vai_groq_key">Groq API key</span>
+              <input id="vai-groq-key" type="password" autocomplete="off" spellcheck="false" data-i18n-ph="ph_vai_groq_key" placeholder="Free key from console.groq.com">
+            </label>
+            <label><span data-i18n="lbl_vai_model">Model</span>
+              <input id="vai-groq-model" type="text" autocomplete="off" spellcheck="false" placeholder="openai/gpt-oss-120b" style="width:220px">
+            </label>
+          </div>
+          <div class="control-row hidden" id="vai-gemini-row">
+            <label class="grow"><span data-i18n="lbl_vai_key">Gemini API key</span>
+              <input id="vai-key" type="password" autocomplete="off" spellcheck="false" data-i18n-ph="ph_vai_key" placeholder="Free key from aistudio.google.com">
+            </label>
+            <label><span data-i18n="lbl_vai_model">Model</span>
+              <input id="vai-model" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-flash-latest" style="width:220px">
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_vai_instructions">Instructions (how the AI should behave)</span>
+              <textarea id="vai-instructions" maxlength="8000" data-i18n-ph="ph_vai_instructions" placeholder="e.g. You are Max, a sarcastic gamer. Only answer when someone says your name."></textarea>
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_vai_users">Only answer these user IDs (comma separated, empty = everyone)</span>
+              <input id="vai-users" type="text" autocomplete="off" spellcheck="false" placeholder="123456789012345678, ...">
+            </label>
+            <label><span data-i18n="lbl_vai_silence">Pause (s)</span>
+              <input id="vai-silence" type="number" value="0.6" min="0.3" max="5" step="0.1" style="width:90px">
+            </label>
+          </div>
+          <div class="control-row">
+            <label><span data-i18n="lbl_vai_tts_engine">Voice engine</span>
+              <select id="vai-tts-engine">
+                <option value="piper" data-i18n="opt_vai_piper">Piper (offline, fastest)</option>
+                <option value="edge" data-i18n="opt_vai_edge">Edge neural (online)</option>
+                <option value="system" data-i18n="opt_vai_system">System voice</option>
+              </select>
+            </label>
+            <label><span data-i18n="lbl_tts_lang">Language</span>
+              <select id="vai-lang">
+                <option value="auto" data-i18n="opt_lang_auto">Auto-detect</option>
+                <option value="en">English</option>
+                <option value="vi">Tiếng Việt</option>
+                <option value="ru">Русский</option>
+              </select>
+            </label>
+            <label class="grow"><span data-i18n="lbl_tts_voice">Voice (optional)</span>
+              <input id="vai-voice" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_vai_voice" placeholder="empty = default (Piper: ru_RU-denis-medium, Edge: ru-RU-DmitryNeural)">
+            </label>
+          </div>
+          <div class="vai-switches">
+            <label class="switch-row">
+              <input id="vai-auto-reply" class="switch-input" type="checkbox">
+              <span class="switch-track"></span>
+              <span class="switch-text"><span class="switch-label" data-i18n="lbl_vai_auto_reply">Answer with AI</span>
+                <span class="switch-hint" data-i18n="hint_vai_auto_reply">Off = only listen (test mode)</span></span>
+            </label>
+            <label class="switch-row">
+              <input id="vai-save-clips" class="switch-input" type="checkbox">
+              <span class="switch-track"></span>
+              <span class="switch-text"><span class="switch-label" data-i18n="lbl_vai_save_clips">Save recordings</span>
+                <span class="switch-hint" data-i18n="hint_vai_save_clips">WAV files in voice_clips/ (last 50)</span></span>
+            </label>
+          </div>
+          <div class="control-row">
+            <button id="vai-save" class="btn btn-primary" type="button">
+              <span class="ico" data-icon="save"></span><span data-i18n="btn_vai_save">Save settings</span>
+            </button>
+            <button id="vai-clear" class="btn" type="button">
+              <span class="ico" data-icon="trash"></span><span data-i18n="btn_vai_clear">Clear conversation</span>
+            </button>
+          </div>
+          <div id="vai-events" class="vai-events"></div>
+        </section>
+
         <section class="panel">
           <div class="panel-head"><h2 data-i18n="reaction_title">Discord Message Reaction</h2></div>
           <div class="control-row">
@@ -1068,6 +1181,22 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Send message', lbl_channel_id: 'Channel ID', ph_text_channel: 'Text channel ID',
       lbl_message: 'Message', ph_message: 'Message content...', btn_send: 'Send',
       chat_all_title: 'Chat All', btn_send_all: 'Send to All',
+      vai_title: 'Voice AI', vai_hint: 'The bot listens in voice, sends what people say to Gemini with your instructions, and speaks the answer.',
+      lbl_vai_bot: 'Listening bot', btn_vai_start: 'Start listening', btn_vai_stop: 'Stop listening',
+      lbl_vai_key: 'Gemini API key', ph_vai_key: 'Free key from aistudio.google.com', ph_vai_key_set: 'Saved ({key}) — type to replace',
+      lbl_vai_model: 'Model', lbl_vai_instructions: 'Instructions (how the AI should behave)',
+      ph_vai_instructions: 'e.g. You are Max, a sarcastic gamer. Only answer when someone says your name.',
+      lbl_vai_users: 'Only answer these user IDs (comma separated, empty = everyone)', lbl_vai_silence: 'Pause (s)',
+      lbl_vai_auto_reply: 'Answer with AI', hint_vai_auto_reply: 'Off = only listen (test mode)',
+      lbl_vai_save_clips: 'Save recordings', hint_vai_save_clips: 'WAV files in voice_clips/ (last 50)',
+      btn_vai_save: 'Save settings', btn_vai_clear: 'Clear conversation', vai_no_bots: 'No bots in voice',
+      vai_empty: 'Nothing heard yet.', msg_vai_saved: 'Voice AI settings saved.', msg_vai_on: 'Listening started.', msg_vai_off: 'Listening stopped.',
+      vai_listening_badge: 'Listening',
+      lbl_vai_provider: 'AI provider', opt_vai_groq: 'Groq (fast)', opt_vai_gemini: 'Gemini (audio directly)',
+      lbl_vai_wake: 'Wake words (empty = answer everything)', ph_vai_wake: 'e.g. даш (matches Даша, Дашуля, Дашенька)', lbl_vai_followup: 'Follow-up (s)',
+      lbl_vai_groq_key: 'Groq API key', ph_vai_groq_key: 'Free key from console.groq.com',
+      lbl_vai_tts_engine: 'Voice engine', opt_vai_piper: 'Piper (offline, fastest)', opt_vai_edge: 'Edge neural (online)', opt_vai_system: 'System voice',
+      ph_vai_voice: 'empty = default (Piper: ru_RU-denis-medium, Edge: ru-RU-DmitryNeural)',
       audio_title: 'Voice Playback', lbl_audio_target: 'Play from', opt_audio_all: 'All bots in voice',
       lbl_volume: 'Volume (%)', lbl_tts_text: 'Text to speak', ph_tts_text: 'Type what the bot should say...',
       lbl_tts_voice: 'Voice (optional)', ph_tts_voice: 'e.g. Samantha, Linh, Milena',
@@ -1228,6 +1357,22 @@ input.invalid{border-color:var(--red) !important;}
       chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
       lbl_message: 'Nội dung', ph_message: 'Nội dung tin nhắn...', btn_send: 'Gửi',
       chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
+      vai_title: 'Voice AI', vai_hint: 'Bot nghe trong voice, gửi lời nói cho Gemini kèm hướng dẫn của bạn rồi đọc câu trả lời.',
+      lbl_vai_bot: 'Bot nghe', btn_vai_start: 'Bắt đầu nghe', btn_vai_stop: 'Dừng nghe',
+      lbl_vai_key: 'Gemini API key', ph_vai_key: 'Key miễn phí tại aistudio.google.com', ph_vai_key_set: 'Đã lưu ({key}) — nhập để thay',
+      lbl_vai_model: 'Model', lbl_vai_instructions: 'Hướng dẫn (AI nên cư xử thế nào)',
+      ph_vai_instructions: 'VD: Bạn là Max, game thủ hay châm chọc. Chỉ trả lời khi ai đó gọi tên bạn.',
+      lbl_vai_users: 'Chỉ trả lời các user ID này (cách nhau bằng dấu phẩy, trống = mọi người)', lbl_vai_silence: 'Ngắt câu (s)',
+      lbl_vai_auto_reply: 'Trả lời bằng AI', hint_vai_auto_reply: 'Tắt = chỉ nghe (chế độ test)',
+      lbl_vai_save_clips: 'Lưu bản ghi', hint_vai_save_clips: 'File WAV trong voice_clips/ (50 file gần nhất)',
+      btn_vai_save: 'Lưu cấu hình', btn_vai_clear: 'Xoá hội thoại', vai_no_bots: 'Không có bot trong voice',
+      vai_empty: 'Chưa nghe thấy gì.', msg_vai_saved: 'Đã lưu cấu hình Voice AI.', msg_vai_on: 'Đã bắt đầu nghe.', msg_vai_off: 'Đã dừng nghe.',
+      vai_listening_badge: 'Đang nghe',
+      lbl_vai_provider: 'Nhà cung cấp AI', opt_vai_groq: 'Groq (nhanh)', opt_vai_gemini: 'Gemini (gửi audio trực tiếp)',
+      lbl_vai_wake: 'Từ gọi (trống = trả lời mọi câu)', ph_vai_wake: 'VD: даш (khớp Даша, Дашуля, Дашенька)', lbl_vai_followup: 'Nói tiếp (s)',
+      lbl_vai_groq_key: 'Groq API key', ph_vai_groq_key: 'Key miễn phí tại console.groq.com',
+      lbl_vai_tts_engine: 'Bộ đọc', opt_vai_piper: 'Piper (offline, nhanh nhất)', opt_vai_edge: 'Edge neural (online)', opt_vai_system: 'Giọng hệ thống',
+      ph_vai_voice: 'trống = mặc định (Piper: ru_RU-denis-medium, Edge: ru-RU-DmitryNeural)',
       audio_title: 'Phát âm thanh', lbl_audio_target: 'Phát bằng', opt_audio_all: 'Tất cả bot trong voice',
       lbl_volume: 'Âm lượng (%)', lbl_tts_text: 'Nội dung đọc', ph_tts_text: 'Nhập nội dung bot sẽ nói...',
       lbl_tts_voice: 'Giọng đọc (tuỳ chọn)', ph_tts_voice: 'VD: Samantha, Linh, Milena',
@@ -1738,6 +1883,8 @@ input.invalid{border-color:var(--red) !important;}
 
     renderBots(bots);
     renderAudioTargets(bots);
+    renderVoiceAiBots(bots);
+    if (!vaiLoaded) { loadVoiceAi(true); }
     renderRenamePick(bots);
   }
   function updateRenameCount(){
@@ -2907,6 +3054,155 @@ input.invalid{border-color:var(--red) !important;}
       if (btn) { btn.focus(); }
     });
   }
+
+  /* ---------- Voice AI ---------- */
+  var vaiBot = $('vai-bot'), vaiListen = $('vai-listen'), vaiListenLabel = $('vai-listen-label'), vaiSpinner = $('vai-spinner');
+  var vaiKey = $('vai-key'), vaiModel = $('vai-model'), vaiInstructions = $('vai-instructions'), vaiUsers = $('vai-users');
+  var vaiSilence = $('vai-silence'), vaiLang = $('vai-lang'), vaiVoice = $('vai-voice');
+  var vaiAutoReply = $('vai-auto-reply'), vaiSaveClips = $('vai-save-clips'), vaiEvents = $('vai-events');
+  var vaiSave = $('vai-save'), vaiClear = $('vai-clear');
+  var vaiProvider = $('vai-provider'), vaiWake = $('vai-wake'), vaiGroqKey = $('vai-groq-key'), vaiGroqModel = $('vai-groq-model');
+  var vaiTtsEngine = $('vai-tts-engine');
+  function vaiProviderRows(){
+    $('vai-groq-row').classList.toggle('hidden', vaiProvider.value !== 'groq');
+    $('vai-gemini-row').classList.toggle('hidden', vaiProvider.value !== 'gemini');
+  }
+  vaiProvider.addEventListener('change', vaiProviderRows);
+  var vaiBots = [], vaiLoaded = false, vaiPollTimer = null;
+  function vaiSelectedBot(){
+    var id = vaiBot.value;
+    for (var i = 0; i < vaiBots.length; i++) { if (String(vaiBots[i].id) === id) { return vaiBots[i]; } }
+    return null;
+  }
+  function vaiUpdateButton(){
+    var bot = vaiSelectedBot();
+    var on = !!(bot && bot.is_listening);
+    vaiListenLabel.textContent = t(on ? 'btn_vai_stop' : 'btn_vai_start');
+    vaiListen.classList.toggle('btn-primary', !on);
+    vaiListen.disabled = !bot;
+  }
+  function renderVoiceAiBots(bots){
+    vaiBots = bots.filter(function(bot){ return bot.id && bot.ready && (bot.is_in_voice || bot.is_listening); });
+    var current = vaiBot.value;
+    var html = vaiBots.length ? vaiBots.map(function(bot){
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      var where = bot.channel_name ? ' — ' + bot.channel_name : '';
+      var mark = bot.is_listening ? ' 🎙' : '';
+      return '<option value="' + esc(bot.id) + '">' + esc(name + where + mark) + '</option>';
+    }).join('') : '<option value="">' + esc(t('vai_no_bots')) + '</option>';
+    if (vaiBot.getAttribute('data-html') !== html) {
+      vaiBot.innerHTML = html;
+      vaiBot.setAttribute('data-html', html);
+    }
+    vaiBot.value = current;
+    if (vaiBot.value !== current && vaiBots.length) { vaiBot.value = String(vaiBots[0].id); }
+    vaiUpdateButton();
+    var anyListening = vaiBots.some(function(bot){ return bot.is_listening; });
+    if (anyListening && !vaiPollTimer) {
+      vaiPollTimer = setInterval(function(){ if (token) { loadVoiceAi(false); } }, 3000);
+    } else if (!anyListening && vaiPollTimer) {
+      clearInterval(vaiPollTimer); vaiPollTimer = null;
+    }
+  }
+  vaiBot.addEventListener('change', vaiUpdateButton);
+  function fmtClock(ts){
+    var d = new Date(ts * 1000);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+  }
+  function renderVoiceAiEvents(events){
+    if (!events || !events.length) { vaiEvents.innerHTML = '<span class="muted">' + esc(t('vai_empty')) + '</span>'; return; }
+    vaiEvents.innerHTML = events.map(function(ev){
+      var head = fmtClock(ev.time) + ' · ' + esc(ev.speaker || '?') + (ev.seconds ? ' · ' + ev.seconds + 's' : '') + '';
+      var body = '';
+      if (ev.transcript) { body += '<div class="said">🎙 ' + esc(ev.transcript) + '</div>'; }
+      if (ev.reply) { body += '<div class="reply">🤖 ' + esc(ev.reply) + '</div>'; }
+      if (ev.timings) {
+        var tm = [];
+        ['stt', 'ai', 'tts'].forEach(function(k){ if (ev.timings[k] !== undefined) { tm.push(k.toUpperCase() + ' ' + ev.timings[k] + 's'); } });
+        if (ev.model) { tm.push(ev.model); }
+        if (tm.length) { body += '<div class="who">⏱ ' + esc(tm.join(' · ')) + '</div>'; }
+      }
+      if (ev.note) { body += '<div class="who">' + esc(ev.note) + (ev.clip ? ' → ' + esc(ev.clip) : '') + '</div>'; }
+      if (ev.error) { body += '<div class="err">' + esc(ev.error) + '</div>'; }
+      return '<div class="vai-event"><div class="who">' + head + '</div>' + body + '</div>';
+    }).join('');
+  }
+  function applyVoiceAi(data, fillForm){
+    if (!data || !data.config) { return; }
+    var cfg = data.config;
+    if (fillForm) {
+      vaiKey.value = '';
+      vaiKey.placeholder = cfg.has_api_key ? t('ph_vai_key_set').replace('{key}', cfg.api_key_masked) : t('ph_vai_key');
+      vaiGroqKey.value = '';
+      vaiGroqKey.placeholder = cfg.has_groq_api_key ? t('ph_vai_key_set').replace('{key}', cfg.groq_api_key_masked) : t('ph_vai_groq_key');
+      vaiProvider.value = cfg.provider || 'groq';
+      vaiProviderRows();
+      vaiGroqModel.value = cfg.groq_model || '';
+      vaiWake.value = cfg.wake_words || '';
+      $('vai-followup').value = cfg.followup_seconds;
+      vaiTtsEngine.value = cfg.tts_engine || 'piper';
+      vaiModel.value = cfg.model || '';
+      vaiInstructions.value = cfg.instructions || '';
+      vaiUsers.value = (cfg.allowed_user_ids || []).join(', ');
+      vaiSilence.value = cfg.silence_seconds;
+      vaiLang.value = cfg.tts_language || 'auto';
+      vaiVoice.value = cfg.tts_voice || '';
+      vaiAutoReply.checked = !!cfg.auto_reply;
+      vaiSaveClips.checked = !!cfg.save_clips;
+    }
+    renderVoiceAiEvents(data.events);
+  }
+  function loadVoiceAi(fillForm){
+    api('/api/voice-ai', 'GET').then(function(data){
+      if (data) { applyVoiceAi(data, fillForm); vaiLoaded = true; }
+    });
+  }
+  vaiSave.addEventListener('click', function(){
+    var silence = parseFloat(vaiSilence.value);
+    var body = {
+      model: vaiModel.value.trim(),
+      instructions: vaiInstructions.value,
+      allowed_user_ids: vaiUsers.value.split(/[\s,]+/).filter(function(s){ return s; }),
+      silence_seconds: isFinite(silence) ? Math.min(Math.max(silence, 0.3), 5) : 0.6,
+      tts_language: vaiLang.value || 'auto',
+      tts_voice: vaiVoice.value.trim(),
+      auto_reply: vaiAutoReply.checked,
+      save_clips: vaiSaveClips.checked,
+      volume: audioVolumeValue()
+    };
+    if (vaiKey.value.trim()) { body.api_key = vaiKey.value.trim(); }
+    if (vaiGroqKey.value.trim()) { body.groq_api_key = vaiGroqKey.value.trim(); }
+    body.provider = vaiProvider.value;
+    body.groq_model = vaiGroqModel.value.trim();
+    body.wake_words = vaiWake.value;
+    var fu = parseFloat($('vai-followup').value);
+    if (isFinite(fu)) { body.followup_seconds = Math.min(Math.max(fu, 0), 120); }
+    body.tts_engine = vaiTtsEngine.value;
+    apiWithStatus('/api/voice-ai', 'PUT', body).then(function(res){
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
+      applyVoiceAi(res.data, true);
+      toast(t('msg_vai_saved'), 'success');
+    });
+  });
+  vaiClear.addEventListener('click', function(){
+    api('/api/voice-ai/clear', 'POST', {}).then(function(data){ if (data) { applyVoiceAi(data, false); } });
+  });
+  vaiListen.addEventListener('click', function(){
+    var bot = vaiSelectedBot();
+    if (!bot) { return; }
+    var enable = !bot.is_listening;
+    setBusy(vaiListen, vaiSpinner, true);
+    apiWithStatus('/api/voice-ai/listen', 'POST', {bot_id: String(bot.id), enabled: enable}).then(function(res){
+      setBusy(vaiListen, vaiSpinner, false);
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); vaiUpdateButton(); return; }
+      bot.is_listening = enable;
+      vaiUpdateButton();
+      applyVoiceAi(res.data, false);
+      toast(t(enable ? 'msg_vai_on' : 'msg_vai_off'), 'success');
+      refreshStatus();
+    });
+  });
 
   /* ---------- Init ---------- */
   injectAssets();

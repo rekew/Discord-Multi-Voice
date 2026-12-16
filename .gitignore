@@ -37,3 +37,8 @@ Thumbs.db
 
 # Audio upload/TTS tạm
 audio_cache/
+
+# Voice AI
+voice_ai.json
+voice_clips/
+piper_voices/
