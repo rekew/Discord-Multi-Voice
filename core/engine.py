@@ -556,6 +556,8 @@ class Bot(discord.Client):
         self.error: str | None = None
         self.ready_at: float | None = None
         self.on_state_change: Callable[[BotState], Any] | None = None
+        # Tin nhắn DM mới (gửi/nhận) → BotManager đẩy lên dashboard realtime.
+        self.on_dm_event: Callable[[dict[str, Any]], Any] | None = None
 
     # ------------------------------------------------------------------
     # State helpers
@@ -677,6 +679,19 @@ class Bot(discord.Client):
         )
         await self.join_vc()
         self.notify_state_change()
+
+    async def on_message(self, message: discord.Message) -> None:
+        """Đẩy tin nhắn DM / group DM (cả do chính bot gửi) lên dashboard."""
+        if self.on_dm_event is None or not self._is_dm_channel(message.channel):
+            return
+        _invoke_callback(
+            self.on_dm_event,
+            {
+                "bot_id": self.bot_id,
+                "channel": self._dm_channel_info(message.channel),
+                "message": self._message_info(message),
+            },
+        )
 
     async def on_voice_state_update(
         self,
@@ -1195,6 +1210,107 @@ class Bot(discord.Client):
         return True
 
     # ------------------------------------------------------------------
+    # Hộp thư DM (đọc hội thoại, lịch sử, trả lời)
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _is_dm_channel(channel: Any) -> bool:
+        return isinstance(channel, (discord.DMChannel, discord.GroupChannel))
+
+    @staticmethod
+    def _user_info(user: Any) -> dict[str, Any]:
+        avatar = getattr(user, "display_avatar", None)
+        return {
+            "id": str(getattr(user, "id", "")),
+            "name": getattr(user, "global_name", None) or getattr(user, "display_name", None)
+            or getattr(user, "name", "?"),
+            "username": getattr(user, "name", None),
+            "avatar_url": str(avatar.url) if avatar else None,
+        }
+
+    def _dm_channel_info(self, channel: Any) -> dict[str, Any]:
+        if isinstance(channel, discord.GroupChannel):
+            recipients = [self._user_info(u) for u in getattr(channel, "recipients", [])]
+            name = channel.name or ", ".join(r["name"] for r in recipients[:4]) or "Group"
+            icon = getattr(channel, "icon", None)
+            avatar = str(icon.url) if icon else None
+            kind = "group"
+        else:
+            recipient = getattr(channel, "recipient", None)
+            recipients = [self._user_info(recipient)] if recipient is not None else []
+            name = recipients[0]["name"] if recipients else "Unknown user"
+            avatar = recipients[0]["avatar_url"] if recipients else None
+            kind = "dm"
+        last_id = getattr(channel, "last_message_id", None)
+        return {
+            "channel_id": str(channel.id),
+            "type": kind,
+            "name": name,
+            "avatar_url": avatar,
+            "recipients": recipients,
+            "last_message_id": str(last_id) if last_id else None,
+            "last_message_at": discord.utils.snowflake_time(last_id).timestamp() if last_id else None,
+        }
+
+    def _message_info(self, message: discord.Message) -> dict[str, Any]:
+        content = message.clean_content
+        if message.type not in (discord.MessageType.default, discord.MessageType.reply):
+            with contextlib.suppress(Exception):
+                content = message.system_content or content
+        return {
+            "id": str(message.id),
+            "channel_id": str(message.channel.id),
+            "author": self._user_info(message.author),
+            "is_self": self.user is not None and message.author.id == self.user.id,
+            "content": content,
+            "created_at": message.created_at.timestamp(),
+            "edited": message.edited_at is not None,
+            "attachments": [
+                {"url": a.url, "filename": a.filename, "content_type": a.content_type, "size": a.size}
+                for a in message.attachments
+            ],
+            "stickers": [getattr(s, "name", "sticker") for s in getattr(message, "stickers", [])],
+            "embeds": len(message.embeds),
+        }
+
+    def list_dm_channels(self) -> list[dict[str, Any]]:
+        """Các hội thoại DM / group DM, mới nhất trước."""
+        channels = [c for c in self.private_channels if self._is_dm_channel(c)]
+        infos = [self._dm_channel_info(c) for c in channels]
+        infos.sort(key=lambda info: int(info["last_message_id"] or 0), reverse=True)
+        return infos
+
+    async def _get_dm_channel(self, channel_id: int) -> Any:
+        channel = self.get_channel(channel_id)
+        if channel is None:
+            channel = await self.fetch_channel(channel_id)
+        if not self._is_dm_channel(channel):
+            raise ValueError("Không phải kênh DM")
+        return channel
+
+    async def dm_history(
+        self, channel_id: int, before: int | None = None, limit: int = 50
+    ) -> dict[str, Any]:
+        """Lịch sử một hội thoại DM (cũ → mới), ``before`` để tải thêm tin cũ hơn."""
+        channel = await self._get_dm_channel(channel_id)
+        kwargs: dict[str, Any] = {"limit": max(1, min(limit, 100))}
+        if before:
+            kwargs["before"] = discord.Object(id=before)
+        messages = [self._message_info(m) async for m in channel.history(**kwargs)]
+        messages.reverse()
+        return {
+            "channel": self._dm_channel_info(channel),
+            "messages": messages,
+            "has_more": len(messages) >= kwargs["limit"],
+        }
+
+    async def send_in_dm_channel(self, channel_id: int, content: str) -> dict[str, Any]:
+        """Trả lời trong một hội thoại DM có sẵn; trả tin nhắn đã gửi."""
+        channel = await self._get_dm_channel(channel_id)
+        message = await channel.send(content)
+        app_logger.info("Đã gửi DM trong hội thoại %s qua %s", channel_id, self.user)
+        return self._message_info(message)
+
+    # ------------------------------------------------------------------
     # Soundboard (Discord tự phát âm thanh, bot không cần stream audio)
     # ------------------------------------------------------------------
     @staticmethod
@@ -1295,6 +1411,7 @@ class BotManager:
         self._filtering: bool = False
         self._starting: bool = False  # chống START trùng lặp (kể cả lúc đang lọc preflight)
         self.state_listeners: list[StateListener] = []
+        self.dm_listeners: list[Callable[[dict[str, Any]], Any]] = []
         self.active_mode: str = "idle"  # "idle" / "normal" / "auto_room"
         # Soundboard lặp N lần (chạy nền, dừng được từ dashboard).
         self._soundboard_task: asyncio.Task | None = None
@@ -1314,6 +1431,18 @@ class BotManager:
         if callback in self.state_listeners:
             self.state_listeners.remove(callback)
 
+    def add_dm_listener(self, callback: Callable[[dict[str, Any]], Any]) -> None:
+        if callback not in self.dm_listeners:
+            self.dm_listeners.append(callback)
+
+    def remove_dm_listener(self, callback: Callable[[dict[str, Any]], Any]) -> None:
+        if callback in self.dm_listeners:
+            self.dm_listeners.remove(callback)
+
+    def _dispatch_dm(self, event: dict[str, Any]) -> None:
+        for listener in list(self.dm_listeners):
+            _invoke_callback(listener, event)
+
     def _dispatch_state(self, state: BotState) -> None:
         """Chuyển state của bot tới toàn bộ listener."""
         for listener in list(self.state_listeners):
@@ -1326,6 +1455,7 @@ class BotManager:
         bot = Bot(token, channel_id)
         bot.is_leader = is_leader
         bot.on_state_change = self._dispatch_state
+        bot.on_dm_event = self._dispatch_dm
         self.bots.append(bot)
         return bot
 
