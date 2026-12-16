@@ -62,7 +62,11 @@ async def _stream_events(websocket: WebSocket) -> None:
     async def on_log(entry: dict[str, str]) -> None:
         _enqueue(queue, {"type": "log", "data": entry})
 
+    async def on_dm(event: dict[str, Any]) -> None:
+        _enqueue(queue, {"type": "dm_message", "data": event})
+
     bot_manager.add_state_listener(on_state)
+    bot_manager.add_dm_listener(on_dm)
     log_handler.add_listener(on_log)
     writer_task = asyncio.create_task(_writer_loop(websocket, queue))
 
@@ -88,6 +92,7 @@ async def _stream_events(websocket: WebSocket) -> None:
         with contextlib.suppress(asyncio.CancelledError):
             await writer_task
         bot_manager.remove_state_listener(on_state)
+        bot_manager.remove_dm_listener(on_dm)
         log_handler.remove_listener(on_log)
 
 
@@ -444,6 +449,50 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .bot-details .playing { color: var(--green); font-weight: 600; }
 #audio-target { width: 100%; }
 
+/* ---------- Messages (DM inbox) ---------- */
+.inbox{display:grid;grid-template-columns:230px 320px minmax(0,1fr);gap:16px;height:calc(100vh - 300px);min-height:520px;}
+.inbox-col{display:flex;flex-direction:column;min-height:0;}
+.inbox-col > input{width:100%;margin-bottom:10px;}
+.inbox-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;scrollbar-width:thin;}
+.inbox-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text);font:inherit;text-align:left;cursor:pointer;}
+.inbox-item:hover{background:var(--surface-3);}
+.inbox-item.active{background:var(--accent-soft);border-color:var(--accent);}
+.inbox-item .av{width:34px;height:34px;border-radius:50%;flex:0 0 auto;object-fit:cover;background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:var(--text-muted);}
+.inbox-item .meta{flex:1;min-width:0;}
+.inbox-item .title{display:block;font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.inbox-item .sub{display:block;font-size:11.5px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.inbox-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;font-weight:700;}
+.tab-btn .inbox-badge{margin-left:2px;}
+.inbox-thread-head{gap:10px;justify-content:flex-start;}
+.inbox .av{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;border-radius:50%;object-fit:cover;background:var(--surface-3);color:var(--text-muted);font-size:13px;font-weight:700;overflow:hidden;}
+.inbox-thread-head .av{width:32px;height:32px;}
+.inbox-messages{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding-right:4px;scrollbar-width:thin;}
+.inbox-older{align-self:center;margin:4px 0 8px;}
+.msg{display:flex;gap:10px;padding:2px 6px;border-radius:6px;}
+.msg:hover{background:var(--surface-2);}
+.msg .av{width:34px;height:34px;border-radius:50%;flex:0 0 auto;object-fit:cover;background:var(--surface-3);}
+.msg .av-gap{width:34px;flex:0 0 auto;}
+.msg.first{margin-top:10px;}
+.msg .body{min-width:0;flex:1;}
+.msg .who{font-weight:600;font-size:13px;}
+.msg .who.self{color:var(--accent);}
+.msg .when{color:var(--text-faint);font-size:11px;font-weight:400;margin-left:6px;}
+.msg .text{white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;font-size:13.5px;}
+.msg .text a{word-break:break-all;}
+.msg .att img{max-width:min(320px,100%);max-height:240px;border-radius:8px;margin-top:4px;display:block;}
+.msg .att a.file{display:inline-block;margin-top:4px;font-size:12.5px;}
+.msg .extra{color:var(--text-faint);font-size:11.5px;}
+.inbox-day{align-self:center;color:var(--text-faint);font-size:11.5px;margin:12px 0 2px;}
+.inbox-composer{display:flex;gap:8px;align-items:flex-end;margin-top:10px;}
+.inbox-composer textarea{flex:1;resize:none;max-height:140px;}
+.inbox-composer .btn{min-height:42px;}
+@media (max-width:1180px){
+  .inbox{grid-template-columns:1fr;height:auto;}
+  .inbox-col{max-height:none;}
+  .inbox-list{max-height:260px;}
+  .inbox-messages{height:60vh;}
+}
+
 /* ---------- Soundboard ---------- */
 #sb-target { width: 100%; }
 #sb-search { width: 100%; }
@@ -634,6 +683,9 @@ input.invalid{border-color:var(--red) !important;}
     <nav class="tab-bar" role="tablist" aria-label="Dashboard sections">
       <button type="button" class="tab-btn" id="tab-control" role="tab" aria-selected="true" aria-controls="panel-control" data-tab="control" tabindex="0">
         <span class="ico" data-icon="bot"></span><span data-i18n="tab_control">Control</span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-messages" role="tab" aria-selected="false" aria-controls="panel-messages" data-tab="messages" tabindex="-1">
+        <span class="ico" data-icon="message"></span><span data-i18n="tab_messages">Messages</span><span id="inbox-tab-badge" class="inbox-badge hidden">0</span>
       </button>
       <button type="button" class="tab-btn" id="tab-tokens" role="tab" aria-selected="false" aria-controls="panel-tokens" data-tab="tokens" tabindex="-1">
         <span class="ico" data-icon="key"></span><span data-i18n="tab_tokens">Tokens</span>
@@ -1028,6 +1080,34 @@ input.invalid{border-color:var(--red) !important;}
     </main>
     </div>
 
+    <div class="tab-panel" id="panel-messages" role="tabpanel" aria-labelledby="tab-messages" tabindex="0" hidden>
+      <div class="inbox">
+        <section class="panel inbox-col">
+          <div class="panel-head"><h2 data-i18n="inbox_bots">Bots</h2></div>
+          <div id="inbox-bots" class="inbox-list"></div>
+        </section>
+        <section class="panel inbox-col">
+          <div class="panel-head">
+            <h2 data-i18n="inbox_conversations">Conversations</h2>
+            <button id="inbox-refresh" class="icon-btn" type="button" title="Refresh"><span class="ico" data-icon="refresh"></span></button>
+          </div>
+          <input id="inbox-search" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_inbox_search" placeholder="Search conversations">
+          <div id="inbox-convos" class="inbox-list"><span class="muted" data-i18n="inbox_pick_bot">Pick a bot.</span></div>
+        </section>
+        <section class="panel inbox-col inbox-thread">
+          <div class="panel-head inbox-thread-head" id="inbox-thread-head"><h2 data-i18n="inbox_no_chat">No conversation selected</h2></div>
+          <div id="inbox-messages" class="inbox-messages"></div>
+          <div class="inbox-composer">
+            <textarea id="inbox-input" maxlength="2000" rows="2" data-i18n-ph="ph_inbox_input" placeholder="Write a message… (Enter to send, Shift+Enter for a new line)" disabled></textarea>
+            <button id="inbox-send" class="btn btn-primary" type="button" disabled>
+              <span class="spinner hidden" id="inbox-spinner"></span>
+              <span class="ico" data-icon="send"></span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+
     <div class="tab-panel" id="panel-tokens" role="tabpanel" aria-labelledby="tab-tokens" tabindex="0" hidden>
       <section class="panel">
         <button class="token-head" id="token-head" type="button" aria-expanded="false" aria-controls="token-body">
@@ -1276,6 +1356,11 @@ input.invalid{border-color:var(--red) !important;}
       title_copy_tunnel: 'Copy tunnel URL', btn_copy: 'Copy', title_logout: 'Logout', btn_logout: 'Logout',
       stat_total: 'Total Bots', stat_online: 'Online', stat_in_voice: 'In Voice', stat_errors: 'Errors',
       bots_title: 'Bots', tool_session: 'Session', tool_rename: 'Rename', tool_chat: 'Chat', tool_sound: 'Playback', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Rename bots', no_bots: 'No bots yet',
+      tab_messages: 'Messages', inbox_bots: 'Bots', inbox_conversations: 'Conversations', ph_inbox_search: 'Search conversations',
+      inbox_pick_bot: 'Pick a bot.', inbox_no_chat: 'No conversation selected', inbox_no_convos: 'No conversations yet.',
+      inbox_no_bots: 'No ready bots.', inbox_load_older: 'Load older messages', inbox_empty_chat: 'No messages yet.',
+      ph_inbox_input: 'Write a message… (Enter to send, Shift+Enter for a new line)', inbox_group: 'Group', inbox_you: 'You',
+      inbox_new_dm: 'New DM for {bot} from {who}', inbox_attachment: 'attachment', inbox_sticker: 'sticker', inbox_embed: 'embed',
       tab_control: 'Control', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings',
       controls_title: 'Controls',
       lbl_mode: 'Mode', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
@@ -1458,6 +1543,11 @@ input.invalid{border-color:var(--red) !important;}
       title_copy_tunnel: 'Copy URL tunnel', btn_copy: 'Copy', title_logout: 'Đăng xuất', btn_logout: 'Đăng xuất',
       stat_total: 'Tổng số Bot', stat_online: 'Online', stat_in_voice: 'Trong Voice', stat_errors: 'Lỗi',
       bots_title: 'Bot', tool_session: 'Phiên', tool_rename: 'Đổi tên', tool_chat: 'Chat', tool_sound: 'Phát', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Đổi tên bot', no_bots: 'Chưa có bot nào',
+      tab_messages: 'Tin nhắn', inbox_bots: 'Bot', inbox_conversations: 'Hội thoại', ph_inbox_search: 'Tìm hội thoại',
+      inbox_pick_bot: 'Chọn một bot.', inbox_no_chat: 'Chưa chọn hội thoại', inbox_no_convos: 'Chưa có hội thoại.',
+      inbox_no_bots: 'Không có bot ready.', inbox_load_older: 'Tải tin nhắn cũ hơn', inbox_empty_chat: 'Chưa có tin nhắn.',
+      ph_inbox_input: 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)', inbox_group: 'Nhóm', inbox_you: 'Bạn',
+      inbox_new_dm: 'DM mới cho {bot} từ {who}', inbox_attachment: 'tệp', inbox_sticker: 'sticker', inbox_embed: 'embed',
       tab_control: 'Điều khiển', tab_tokens: 'Token', tab_log: 'Nhật ký', tab_settings: 'Cài đặt',
       controls_title: 'Điều khiển',
       lbl_mode: 'Chế độ', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
@@ -1953,6 +2043,7 @@ input.invalid{border-color:var(--red) !important;}
     else if (msg.type === 'logs_history') { renderLogs(msg.data || []); }
     else if (msg.type === 'log') { appendLog(msg.data || {}); }
     else if (msg.type === 'tunnel_status') { renderTunnel(msg.data || {}); }
+    else if (msg.type === 'dm_message') { inboxOnEvent(msg.data || {}); }
     else if (msg.type === 'error' && msg.message === 'Unauthorized') {
       authFailed = true;
       token = '';
@@ -2011,6 +2102,7 @@ input.invalid{border-color:var(--red) !important;}
     renderBots(bots);
     renderAudioTargets(bots);
     renderSoundboardTargets(bots);
+    renderInboxBots(bots);
     renderDmBots(bots);
     renderVoiceAiBots(bots);
     if (!vaiLoaded) { loadVoiceAi(true); }
@@ -3099,10 +3191,11 @@ input.invalid{border-color:var(--red) !important;}
 
   /* ---------- Tabs ---------- */
   var TAB_STORAGE_KEY = 'mgl_active_tab';
-  var TAB_NAMES = ['control', 'tokens', 'log', 'settings'];
+  var TAB_NAMES = ['control', 'messages', 'tokens', 'log', 'settings'];
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
   var tabPanels = {
     control: $('panel-control'),
+    messages: $('panel-messages'),
     tokens: $('panel-tokens'),
     log: $('panel-log'),
     settings: $('panel-settings')
@@ -3146,6 +3239,7 @@ input.invalid{border-color:var(--red) !important;}
     try { localStorage.setItem(TAB_STORAGE_KEY, active); } catch (err) {}
     if (active === 'log') { scrollLogToBottom(); }
     if (active === 'tokens') { ensureTokenPanelOpen(); }
+    if (active === 'messages') { inboxOnShow(); }
     return active;
   }
   tabButtons.forEach(function(btn){
@@ -3170,6 +3264,235 @@ input.invalid{border-color:var(--red) !important;}
       if (btn) { btn.focus(); }
     });
   }
+
+  /* ---------- Messages (DM inbox) ---------- */
+  var inboxBotsEl = $('inbox-bots'), inboxConvosEl = $('inbox-convos'), inboxMessagesEl = $('inbox-messages');
+  var inboxHead = $('inbox-thread-head'), inboxInput = $('inbox-input'), inboxSend = $('inbox-send'), inboxSpinner = $('inbox-spinner');
+  var inboxSearch = $('inbox-search'), inboxTabBadge = $('inbox-tab-badge');
+  var INBOX_BOT_KEY = 'mgl_inbox_bot';
+  var inbox = {
+    bots: [], bot: null, convos: [], channel: null, messages: [], hasMore: false, loading: false,
+    unread: {}  // botId -> {channelId: count}
+  };
+  try { inbox.bot = localStorage.getItem(INBOX_BOT_KEY); } catch (e) {}
+
+  function inboxInitials(name){
+    var parts = String(name || '?').trim().split(/\s+/);
+    return esc(((parts[0] || '?')[0] + (parts[1] ? parts[1][0] : '')).toUpperCase());
+  }
+  function inboxAvatar(url, name, cls){
+    if (url) { return '<img class="' + (cls || 'av') + '" alt="" loading="lazy" src="' + esc(url) + '">'; }
+    return '<span class="' + (cls || 'av') + '">' + inboxInitials(name) + '</span>';
+  }
+  function inboxTime(ts, withDate){
+    if (!ts) { return ''; }
+    var d = new Date(ts * 1000), now = new Date();
+    var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    var sameDay = d.toDateString() === now.toDateString();
+    if (sameDay && !withDate) { return hm; }
+    var date = ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + (d.getFullYear() !== now.getFullYear() ? '.' + d.getFullYear() : '');
+    return withDate ? date + ' ' + hm : date;
+  }
+  function inboxUnreadFor(botId, channelId){
+    var b = inbox.unread[botId] || {};
+    if (channelId) { return b[channelId] || 0; }
+    var n = 0; for (var k in b) { n += b[k]; } return n;
+  }
+  function inboxTotalUnread(){
+    var n = 0; for (var b in inbox.unread) { n += inboxUnreadFor(b); } return n;
+  }
+  function inboxUpdateTabBadge(){
+    var n = inboxTotalUnread();
+    inboxTabBadge.textContent = n > 99 ? '99+' : n;
+    inboxTabBadge.classList.toggle('hidden', n === 0);
+  }
+  function renderInboxBots(bots){
+    inbox.bots = bots.filter(function(bot){ return bot.id && bot.ready; });
+    if (!inbox.bots.length) { inboxBotsEl.innerHTML = '<span class="muted">' + esc(t('inbox_no_bots')) + '</span>'; return; }
+    inboxBotsEl.innerHTML = inbox.bots.map(function(bot){
+      var user = bot.user || {};
+      var name = user.display_name || user.username || bot.token_masked;
+      var unread = inboxUnreadFor(String(bot.id));
+      return '<button type="button" class="inbox-item' + (String(bot.id) === inbox.bot ? ' active' : '') + '" data-inbox-bot="' + esc(bot.id) + '">'
+        + inboxAvatar(user.avatar_url, name) + '<span class="meta"><span class="title">' + esc(name) + '</span>'
+        + '<span class="sub">' + esc(user.username || '') + '</span></span>'
+        + (unread ? '<span class="inbox-badge">' + unread + '</span>' : '') + '</button>';
+    }).join('');
+  }
+  function renderInboxConvos(){
+    if (!inbox.bot) { inboxConvosEl.innerHTML = '<span class="muted">' + esc(t('inbox_pick_bot')) + '</span>'; return; }
+    var q = inboxSearch.value.trim().toLowerCase();
+    var list = inbox.convos.filter(function(c){ return !q || String(c.name).toLowerCase().indexOf(q) !== -1; });
+    if (!list.length) { inboxConvosEl.innerHTML = '<span class="muted">' + esc(t('inbox_no_convos')) + '</span>'; return; }
+    inboxConvosEl.innerHTML = list.map(function(c){
+      var unread = inboxUnreadFor(inbox.bot, c.channel_id);
+      var sub = c.type === 'group' ? t('inbox_group') + ' · ' + (c.recipients || []).length : ((c.recipients[0] || {}).username || '');
+      return '<button type="button" class="inbox-item' + (inbox.channel && inbox.channel.channel_id === c.channel_id ? ' active' : '') + '" data-inbox-channel="' + esc(c.channel_id) + '">'
+        + inboxAvatar(c.avatar_url, c.name) + '<span class="meta"><span class="title">' + esc(c.name) + '</span>'
+        + '<span class="sub">' + esc(sub) + (c.last_message_at ? ' · ' + esc(inboxTime(c.last_message_at)) : '') + '</span></span>'
+        + (unread ? '<span class="inbox-badge">' + unread + '</span>' : '') + '</button>';
+    }).join('');
+  }
+  function inboxLinkify(text){
+    return esc(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+  function inboxMessageHtml(m, prev){
+    var first = !prev || prev.author.id !== m.author.id || (m.created_at - prev.created_at) > 300;
+    var day = !prev || new Date(prev.created_at * 1000).toDateString() !== new Date(m.created_at * 1000).toDateString();
+    var html = day ? '<div class="inbox-day">' + esc(inboxTime(m.created_at, true).split(' ')[0]) + '</div>' : '';
+    var att = (m.attachments || []).map(function(a){
+      if (a.content_type && a.content_type.indexOf('image/') === 0) {
+        return '<a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer"><img alt="" loading="lazy" src="' + esc(a.url) + '"></a>';
+      }
+      return '<a class="file" href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">📎 ' + esc(a.filename) + '</a>';
+    }).join('');
+    var extras = [];
+    (m.stickers || []).forEach(function(name){ extras.push('[' + t('inbox_sticker') + ': ' + name + ']'); });
+    if (m.embeds) { extras.push('[' + m.embeds + ' ' + t('inbox_embed') + ']'); }
+    html += '<div class="msg' + ((first || day) ? ' first' : '') + '" data-msg="' + esc(m.id) + '">'
+      + ((first || day) ? inboxAvatar(m.author.avatar_url, m.author.name) : '<span class="av-gap"></span>')
+      + '<div class="body">'
+      + ((first || day) ? '<div class="who' + (m.is_self ? ' self' : '') + '">' + esc(m.author.name) + '<span class="when">' + esc(inboxTime(m.created_at, true)) + (m.edited ? ' (edited)' : '') + '</span></div>' : '')
+      + (m.content ? '<div class="text">' + inboxLinkify(m.content) + '</div>' : '')
+      + (att ? '<div class="att">' + att + '</div>' : '')
+      + (extras.length ? '<div class="extra">' + esc(extras.join(' ')) + '</div>' : '')
+      + '</div></div>';
+    return html;
+  }
+  function renderInboxThread(keepScroll){
+    var c = inbox.channel;
+    if (!c) {
+      inboxHead.innerHTML = '<h2>' + esc(t('inbox_no_chat')) + '</h2>';
+      inboxMessagesEl.innerHTML = '';
+      inboxInput.disabled = true; inboxSend.disabled = true;
+      return;
+    }
+    inboxHead.innerHTML = inboxAvatar(c.avatar_url, c.name) + '<h2>' + esc(c.name) + '</h2>';
+    var prevHeight = inboxMessagesEl.scrollHeight, prevTop = inboxMessagesEl.scrollTop;
+    var html = inbox.hasMore ? '<button id="inbox-older" class="btn btn-sm inbox-older" type="button">' + esc(t('inbox_load_older')) + '</button>' : '';
+    if (!inbox.messages.length) { html += '<span class="muted">' + esc(t('inbox_empty_chat')) + '</span>'; }
+    inbox.messages.forEach(function(m, i){ html += inboxMessageHtml(m, inbox.messages[i - 1]); });
+    inboxMessagesEl.innerHTML = html;
+    if (keepScroll) { inboxMessagesEl.scrollTop = inboxMessagesEl.scrollHeight - prevHeight + prevTop; }
+    else { inboxMessagesEl.scrollTop = inboxMessagesEl.scrollHeight; }
+    inboxInput.disabled = false; inboxSend.disabled = false;
+  }
+  function inboxSelectBot(botId){
+    if (inbox.bot !== botId) { inbox.channel = null; inbox.messages = []; renderInboxThread(); }
+    inbox.bot = botId;
+    try { localStorage.setItem(INBOX_BOT_KEY, botId); } catch (e) {}
+    renderInboxBots(inbox.bots.length ? inbox.bots : []);
+    inboxLoadConvos();
+  }
+  function inboxLoadConvos(){
+    if (!inbox.bot) { renderInboxConvos(); return; }
+    var botId = inbox.bot;
+    apiWithStatus('/api/bots/' + encodeURIComponent(botId) + '/dms', 'GET').then(function(res){
+      if (botId !== inbox.bot) { return; }
+      if (res.status !== 200 || !res.data) { inbox.convos = []; renderInboxConvos(); toast(audioErrorText(res.data), 'error'); return; }
+      inbox.convos = res.data.channels || [];
+      renderInboxConvos();
+    });
+  }
+  function inboxOpenChannel(channelId){
+    var c = inbox.convos.filter(function(x){ return x.channel_id === channelId; })[0];
+    if (!c) { return; }
+    inbox.channel = c; inbox.messages = []; inbox.hasMore = false;
+    if (inbox.unread[inbox.bot]) { delete inbox.unread[inbox.bot][channelId]; }
+    inboxUpdateTabBadge(); renderInboxConvos(); renderInboxBots(inbox.bots);
+    inboxHead.innerHTML = inboxAvatar(c.avatar_url, c.name) + '<h2>' + esc(c.name) + '</h2>';
+    inboxMessagesEl.innerHTML = '<span class="spinner"></span>';
+    inboxFetch(null);
+  }
+  function inboxFetch(before){
+    if (inbox.loading || !inbox.channel) { return; }
+    inbox.loading = true;
+    var botId = inbox.bot, channelId = inbox.channel.channel_id;
+    var url = '/api/bots/' + encodeURIComponent(botId) + '/dms/' + channelId + '/messages?limit=50' + (before ? '&before=' + before : '');
+    apiWithStatus(url, 'GET').then(function(res){
+      inbox.loading = false;
+      if (botId !== inbox.bot || !inbox.channel || channelId !== inbox.channel.channel_id) { return; }
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); renderInboxThread(); return; }
+      var older = res.data.messages || [];
+      inbox.messages = before ? older.concat(inbox.messages) : older;
+      inbox.hasMore = !!res.data.has_more;
+      renderInboxThread(!!before);
+      if (!before) { setTimeout(function(){ inboxInput.focus(); }, 0); }
+    });
+  }
+  function inboxSendMessage(){
+    var text = inboxInput.value.trim();
+    if (!text || !inbox.channel) { return; }
+    var botId = inbox.bot, channelId = inbox.channel.channel_id;
+    setBusy(inboxSend, inboxSpinner, true);
+    apiWithStatus('/api/bots/' + encodeURIComponent(botId) + '/dms/' + channelId + '/send', 'POST', {message: text}).then(function(res){
+      setBusy(inboxSend, inboxSpinner, false);
+      if (res.status !== 200 || !res.data || !res.data.success) { toast(audioErrorText(res.data), 'error'); return; }
+      inboxInput.value = '';
+      inboxOnEvent({bot_id: botId, channel: inbox.channel, message: res.data.message});
+      inboxInput.focus();
+    });
+  }
+  function inboxOnEvent(ev){
+    if (!ev || !ev.message || !ev.channel) { return; }
+    var botId = String(ev.bot_id), ch = ev.channel, m = ev.message;
+    var viewing = inbox.bot === botId && inbox.channel && inbox.channel.channel_id === ch.channel_id
+      && tabPanels.messages && !tabPanels.messages.hidden && !document.hidden;
+    if (inbox.bot === botId) {
+      var existing = inbox.convos.filter(function(c){ return c.channel_id === ch.channel_id; })[0];
+      inbox.convos = inbox.convos.filter(function(c){ return c.channel_id !== ch.channel_id; });
+      inbox.convos.unshift(existing ? Object.assign(existing, {last_message_id: m.id, last_message_at: m.created_at}) : ch);
+    }
+    if (inbox.bot === botId && inbox.channel && inbox.channel.channel_id === ch.channel_id) {
+      var dup = inbox.messages.some(function(x){ return x.id === m.id; });
+      if (!dup) {
+        var atBottom = inboxMessagesEl.scrollHeight - inboxMessagesEl.scrollTop - inboxMessagesEl.clientHeight < 80;
+        inbox.messages.push(m);
+        renderInboxThread(!atBottom && !m.is_self);
+      }
+    }
+    if (!m.is_self && !viewing) {
+      inbox.unread[botId] = inbox.unread[botId] || {};
+      inbox.unread[botId][ch.channel_id] = (inbox.unread[botId][ch.channel_id] || 0) + 1;
+      var bot = inbox.bots.filter(function(b){ return String(b.id) === botId; })[0];
+      var botName = bot ? ((bot.user || {}).display_name || (bot.user || {}).username || bot.token_masked) : botId;
+      toast(t('inbox_new_dm').replace('{bot}', botName).replace('{who}', m.author.name), 'success');
+    }
+    inboxUpdateTabBadge();
+    renderInboxConvos();
+    renderInboxBots(inbox.bots);
+  }
+  function inboxOnShow(){
+    if (!inbox.bot || !inbox.bots.some(function(b){ return String(b.id) === inbox.bot; })) {
+      if (inbox.bots.length) { inboxSelectBot(String(inbox.bots[0].id)); }
+      return;
+    }
+    if (!inbox.convos.length) { inboxLoadConvos(); }
+    if (inbox.channel && inbox.unread[inbox.bot] && inbox.unread[inbox.bot][inbox.channel.channel_id]) {
+      delete inbox.unread[inbox.bot][inbox.channel.channel_id];
+      inboxUpdateTabBadge(); renderInboxConvos(); renderInboxBots(inbox.bots);
+    }
+  }
+  inboxBotsEl.addEventListener('click', function(event){
+    var btn = event.target.closest('[data-inbox-bot]');
+    if (btn) { inboxSelectBot(btn.getAttribute('data-inbox-bot')); }
+  });
+  inboxConvosEl.addEventListener('click', function(event){
+    var btn = event.target.closest('[data-inbox-channel]');
+    if (btn) { inboxOpenChannel(btn.getAttribute('data-inbox-channel')); }
+  });
+  inboxMessagesEl.addEventListener('click', function(event){
+    if (event.target.closest('#inbox-older') && inbox.messages.length) { inboxFetch(inbox.messages[0].id); }
+  });
+  $('inbox-refresh').addEventListener('click', function(){
+    inboxLoadConvos();
+    if (inbox.channel) { inboxFetch(null); }
+  });
+  inboxSearch.addEventListener('input', renderInboxConvos);
+  inboxSend.addEventListener('click', inboxSendMessage);
+  inboxInput.addEventListener('keydown', function(event){
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); inboxSendMessage(); }
+  });
 
   /* ---------- Direct message ---------- */
   var dmBot = $('dm-bot'), dmUser = $('dm-user'), dmMessage = $('dm-message'), dmSend = $('dm-send'), dmSpinner = $('dm-spinner');

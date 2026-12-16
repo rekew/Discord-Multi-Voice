@@ -15,6 +15,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Literal
 
+import discord
 from dotenv import set_key
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -171,6 +172,12 @@ class DirectMessageBody(BaseModel):
 
     bot_id: str
     user_id: str
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class DmReplyBody(BaseModel):
+    """Body trả lời trong một hội thoại DM có sẵn."""
+
     message: str = Field(min_length=1, max_length=2000)
 
 
@@ -530,6 +537,52 @@ async def direct_message(body: DirectMessageBody) -> dict[str, Any]:
     if not sent:
         raise HTTPException(status_code=400, detail=bot.error or "Gửi DM thất bại")
     return {"success": True}
+
+
+def _ready_bot(bot_id: str) -> Any:
+    bot = bot_manager._find_bot(bot_id)
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy bot")
+    if not bot.is_ready():
+        raise HTTPException(status_code=400, detail="Bot chưa ready")
+    return bot
+
+
+@router.get("/bots/{bot_id}/dms")
+async def dm_list(bot_id: str) -> dict[str, Any]:
+    """Danh sách hội thoại DM / group DM của một bot (mới nhất trước)."""
+    bot = _ready_bot(bot_id)
+    return {"bot_id": bot.bot_id, "channels": bot.list_dm_channels()}
+
+
+@router.get("/bots/{bot_id}/dms/{channel_id}/messages")
+async def dm_messages(bot_id: str, channel_id: str, before: str | None = None, limit: int = 50) -> dict[str, Any]:
+    """Lịch sử một hội thoại DM; ``before`` = ID tin nhắn để tải tin cũ hơn."""
+    bot = _ready_bot(bot_id)
+    channel = _parse_int(channel_id, "channel_id")
+    before_id = _parse_int(before, "before") if before else None
+    try:
+        return await bot.dm_history(channel, before_id, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except discord.HTTPException as exc:
+        raise HTTPException(status_code=400, detail=getattr(exc, "text", "") or str(exc)) from exc
+
+
+@router.post("/bots/{bot_id}/dms/{channel_id}/send")
+async def dm_reply(bot_id: str, channel_id: str, body: DmReplyBody) -> dict[str, Any]:
+    """Trả lời trong một hội thoại DM bằng chính bot đó."""
+    bot = _ready_bot(bot_id)
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Tin nhắn trống")
+    try:
+        sent = await bot.send_in_dm_channel(_parse_int(channel_id, "channel_id"), message)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except discord.HTTPException as exc:
+        raise HTTPException(status_code=400, detail=getattr(exc, "text", "") or str(exc)) from exc
+    return {"success": True, "message": sent}
 
 
 @router.post("/chat/all")
