@@ -483,7 +483,8 @@ def _apply_discord_hotfix() -> None:
             target_flags = getattr(discord.flags, "FriendFlags", None)
 
         if target_flags is None:
-            app_logger.warning("Không tìm thấy FriendFlags để hotfix; bot có thể crash khi start.")
+            # discord.py-self >= 2.1 không còn FriendFlags (đã tự sửa lỗi này).
+            app_logger.debug("Không có FriendFlags; bỏ qua hotfix (không cần với bản mới).")
             return
 
         target_flags._from_dict = classmethod(_patched_friend_flags_from_dict)
@@ -595,13 +596,25 @@ class Bot(discord.Client):
             return 0.0
         return round(time.time() - self.ready_at, 1)
 
+    def my_voice(self, guild: discord.Guild | None) -> discord.VoiceState | None:
+        """Voice state của chính bot trong ``guild``.
+
+        Đọc thẳng cache voice state của guild thay vì ``guild.me.voice``:
+        với discord.py-self, member của chính mình thường không có trong cache
+        ở server lớn (``guild.me`` là None) dù Discord đã báo bot vào voice.
+        """
+        if guild is None or self.user is None:
+            return None
+        voice = guild._voice_state_for(self.user.id)
+        if voice is None:
+            me = guild.me
+            voice = me.voice if me is not None else None
+        return voice
+
     def _current_voice_channel(self) -> discord.abc.GuildChannel | None:
         """Tìm voice channel hiện tại của bot trong các guild đã tham gia."""
         for guild in self.guilds:
-            me = guild.me
-            if me is None:
-                continue
-            voice = me.voice
+            voice = self.my_voice(guild)
             if voice is not None and voice.channel is not None:
                 return voice.channel
         return None
@@ -614,8 +627,7 @@ class Bot(discord.Client):
         is_deaf = False
         is_video = False
         if voice_channel is not None:
-            me = voice_channel.guild.me
-            state = me.voice if me is not None else None
+            state = self.my_voice(voice_channel.guild)
             if state is not None:
                 is_mute = bool(state.self_mute)
                 is_deaf = bool(state.self_deaf)
@@ -773,12 +785,11 @@ class Bot(discord.Client):
                 # Polling chờ state cập nhật (tối đa 10s)
                 for _ in range(20):
                     await asyncio.sleep(0.5)
-                    me = guild.me
+                    voice = self.my_voice(guild)
                     if (
-                        me is not None
-                        and me.voice is not None
-                        and me.voice.channel is not None
-                        and me.voice.channel.id == channel.id
+                        voice is not None
+                        and voice.channel is not None
+                        and voice.channel.id == channel.id
                     ):
                         self.is_connected = True
                         self.error = None
@@ -830,8 +841,8 @@ class Bot(discord.Client):
                 return False
 
             guild = channel.guild
-            me = guild.me
-            if me is None or me.voice is None or me.voice.channel is None:
+            current = self.my_voice(guild)
+            if current is None or current.channel is None:
                 self.error = "Chưa tham gia voice nên không thể toggle"
                 app_logger.warning(
                     "%s đã ready nhưng chưa ở trong voice.", self.user
@@ -839,7 +850,6 @@ class Bot(discord.Client):
                 self.notify_state_change()
                 return False
 
-            current = me.voice
             new_mute = mute if mute is not None else current.self_mute
             new_deaf = deaf if deaf is not None else current.self_deaf
             new_video = video if video is not None else current.self_video
@@ -1085,9 +1095,9 @@ class Bot(discord.Client):
             with contextlib.suppress(Exception):
                 await existing.disconnect(force=True)
 
-        me = guild.me
-        self_deaf = bool(me.voice.self_deaf) if me is not None and me.voice else False
-        if me is not None and me.voice is not None and me.voice.self_mute:
+        my_voice = self.my_voice(guild)
+        self_deaf = bool(my_voice.self_deaf) if my_voice is not None else False
+        if my_voice is not None and my_voice.self_mute:
             app_logger.info("Bỏ mute %s để phát âm thanh.", self.user)
 
         # Bot đang ở channel qua change_voice_state (chỉ gateway); Discord
@@ -1366,8 +1376,7 @@ class Bot(discord.Client):
                 await self.http.request(route, json=payload)
             except discord.HTTPException:
                 # Discord không cho dùng soundboard khi đang tự mute/deaf: bỏ rồi thử lại.
-                me = channel.guild.me
-                voice = me.voice if me is not None else None
+                voice = self.my_voice(channel.guild)
                 if voice is None or not (voice.self_mute or voice.self_deaf):
                     raise
                 app_logger.info("Bỏ mute/deaf %s để dùng soundboard.", self.user)
