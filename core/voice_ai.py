@@ -37,6 +37,7 @@ from core.engine import (
     synthesize_tts,
 )
 from core.logger import app_logger
+from core.voice_hub import receiver_hub
 from core.voice_recv import VoiceReceiver
 
 if TYPE_CHECKING:
@@ -726,15 +727,30 @@ class VoiceAI:
 
     def __init__(self) -> None:
         self.config = VoiceAIConfig.load()
-        self.receivers: dict[str, VoiceReceiver] = {}
+        # Bot đang bật Voice AI; receiver dùng chung qua receiver_hub.
+        self.listening: set[str] = set()
         self.busy: set[str] = set()
         # Câu nói mới nhất đến trong lúc bot đang trả lời (xử lý ngay sau đó).
         self.pending: dict[str, tuple[float, int, bytes, float]] = {}
         self.history: dict[int, deque[dict[str, str]]] = {}
         self.events: deque[dict[str, Any]] = deque(maxlen=EVENTS_KEPT)
-        self._supervisor: asyncio.Task | None = None
+        receiver_hub.removed_listeners.append(self._on_receiver_removed)
         # channel_id -> (user_id, thời điểm) người bot vừa trả lời: cho phép nói tiếp không cần tên.
         self.last_reply: dict[int, tuple[int, float]] = {}
+
+    @property
+    def receivers(self) -> dict[str, VoiceReceiver]:
+        """Receiver của các bot đang bật Voice AI."""
+        result = {}
+        for bot_id in self.listening:
+            receiver = receiver_hub.get(bot_id)
+            if receiver is not None:
+                result[bot_id] = receiver
+        return result
+
+    def _on_receiver_removed(self, bot_id: str) -> None:
+        self.listening.discard(bot_id)
+        self.pending.pop(bot_id, None)
 
     # ------------------------------------------------------------------
     # Cấu hình
@@ -753,7 +769,7 @@ class VoiceAI:
     def status(self) -> dict[str, Any]:
         return {
             "config": self.config.public(),
-            "listening": sorted(self.receivers),
+            "listening": sorted(self.listening),
             "busy": sorted(self.busy),
             "events": list(self.events)[::-1],
         }
@@ -766,48 +782,30 @@ class VoiceAI:
     # ------------------------------------------------------------------
     # Nghe
     # ------------------------------------------------------------------
-    def _our_user_ids(self) -> set[int]:
-        return {bot.user.id for bot in bot_manager.bots if bot.user is not None}
-
     async def start(self, bot: Bot) -> None:
-        if bot.bot_id in self.receivers:
+        if bot.bot_id in self.listening:
             return
-        async with bot._audio_lock:
-            vc = await bot._ensure_voice_client()
-            await bot._wait_for_dave(vc)
-        me = vc.guild.me if vc.guild else None
-        if me is not None and me.voice is not None and me.voice.self_deaf:
-            app_logger.info("Bỏ deaf %s để nghe được voice.", bot.user)
-            await vc.guild.change_voice_state(
-                channel=vc.channel, self_mute=me.voice.self_mute, self_deaf=False
-            )
-        self._attach(bot, vc)
-        asyncio.create_task(warm_up(self.config))
-        if self._supervisor is None or self._supervisor.done():
-            self._supervisor = asyncio.create_task(self._supervise())
+        receiver = await receiver_hub.acquire(bot)
 
-    def _attach(self, bot: Bot, vc: Any) -> None:
         async def on_utterance(user_id: int, wav: bytes, seconds: float) -> None:
             await self._handle(bot, user_id, wav, seconds)
 
-        receiver = VoiceReceiver(
-            vc,
-            on_utterance,
-            ignore_user_ids=self._our_user_ids,
-            silence_seconds=self.config.silence_seconds,
-        )
-        receiver.start()
-        self.receivers[bot.bot_id] = receiver
+        receiver.on_utterance = on_utterance
+        receiver.silence_seconds = self.config.silence_seconds
+        self.listening.add(bot.bot_id)
         bot.is_listening = True
         bot.notify_state_change()
+        asyncio.create_task(warm_up(self.config))
 
     def stop(self, bot: Bot) -> bool:
-        receiver = self.receivers.pop(bot.bot_id, None)
         self.pending.pop(bot.bot_id, None)
-        if receiver is None:
+        if bot.bot_id not in self.listening:
             return False
-        with contextlib.suppress(Exception):
-            receiver.stop()
+        self.listening.discard(bot.bot_id)
+        receiver = receiver_hub.get(bot.bot_id)
+        if receiver is not None:
+            receiver.on_utterance = None
+        receiver_hub.release(bot.bot_id)
         bot.is_listening = False
         bot.notify_state_change()
         return True
@@ -815,27 +813,8 @@ class VoiceAI:
     def stop_all(self) -> None:
         for bot in list(bot_manager.bots):
             self.stop(bot)
-        self.receivers.clear()
+        self.listening.clear()
         self.pending.clear()
-
-    async def _supervise(self) -> None:
-        """Gắn lại receiver khi bot reconnect voice; bỏ bot đã đóng."""
-        while self.receivers:
-            await asyncio.sleep(3.0)
-            bots = {bot.bot_id: bot for bot in bot_manager.bots}
-            for bot_id, receiver in list(self.receivers.items()):
-                bot = bots.get(bot_id)
-                if bot is None or bot.is_closed():
-                    with contextlib.suppress(Exception):
-                        receiver.stop()
-                    self.receivers.pop(bot_id, None)
-                    continue
-                vc = bot.vc
-                if vc is not None and vc is not receiver.vc and vc.is_connected():
-                    app_logger.info("Voice của %s đã đổi, gắn lại bộ nghe.", bot.user)
-                    with contextlib.suppress(Exception):
-                        receiver.stop()
-                    self._attach(bot, vc)
 
     # ------------------------------------------------------------------
     # Hỏi–đáp
