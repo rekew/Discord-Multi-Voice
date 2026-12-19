@@ -26,6 +26,10 @@ import aiohttp
 import discord
 
 from core.logger import app_logger
+from core.video_recv import patch_voice_gateway
+
+# Every voice connection negotiates video so cameras / streams can be watched.
+patch_voice_gateway()
 
 BotState = dict[str, Any]
 StateListener = Callable[[BotState], Any]
@@ -656,6 +660,7 @@ class Bot(discord.Client):
         return {
             "id": self.bot_id,
             "token_masked": self.token_masked,
+            "live_video": self._live_video(voice_channel),
             "ready": self.is_ready(),
             "is_in_voice": voice_channel is not None,
             "target_channel_id": self.target_channel_id,
@@ -673,6 +678,30 @@ class Bot(discord.Client):
             "uptime_seconds": self.uptime_seconds,
             "user": user_info,
         }
+
+    def _live_video(self, channel: Any) -> list[dict[str, Any]]:
+        """People in the bot's voice channel with a camera or Go Live stream on."""
+        if channel is None:
+            return []
+        guild = channel.guild
+        me = self.user.id if self.user is not None else None
+        live: list[dict[str, Any]] = []
+        for user_id, state in list(getattr(guild, "_voice_states", {}).items()):
+            if user_id == me or state.channel is None or state.channel.id != channel.id:
+                continue
+            if not (state.self_video or state.self_stream):
+                continue
+            user = guild.get_member(user_id) or self.get_user(user_id)
+            avatar = getattr(user, "display_avatar", None)
+            live.append({
+                "user_id": str(user_id),
+                "name": getattr(user, "display_name", None) or str(user_id),
+                "avatar_url": str(avatar.url) if avatar else None,
+                "camera": bool(state.self_video),
+                "stream": bool(state.self_stream),
+            })
+        live.sort(key=lambda item: item["name"].lower())
+        return live
 
     def notify_state_change(self) -> None:
         """Thông báo state mới cho callback (nếu có)."""
@@ -712,7 +741,27 @@ class Bot(discord.Client):
         after: discord.VoiceState,
     ) -> None:
         """Theo dõi auto-room và cập nhật state cho dashboard."""
-        if self.user is None or member.id != self.user.id:
+        if self.user is None:
+            return
+        if member.id != self.user.id:
+            # Someone else: refresh the dashboard when camera/stream changes
+            # in our channel so its "watch" buttons appear and disappear.
+            mine = self._current_voice_channel()
+            if mine is None:
+                return
+            touched = any(
+                state.channel is not None and state.channel.id == mine.id
+                for state in (before, after)
+            )
+            changed = (
+                before.self_video != after.self_video
+                or before.self_stream != after.self_stream
+                or getattr(before.channel, "id", None) != getattr(after.channel, "id", None)
+            )
+            if touched and changed and (
+                before.self_video or before.self_stream or after.self_video or after.self_stream
+            ):
+                self.notify_state_change()
             return
 
         if (

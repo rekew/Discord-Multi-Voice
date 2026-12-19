@@ -30,6 +30,21 @@ def our_user_ids() -> set[int]:
     return {bot.user.id for bot in bot_manager.bots if bot.user is not None}
 
 
+async def ensure_voice(bot: Bot) -> Any:
+    """Full voice connection for ``bot`` (DAVE ready, undeafened) to receive media."""
+    async with bot._audio_lock:
+        vc = await bot._ensure_voice_client()
+        await bot._wait_for_dave(vc)
+    my_voice = bot.my_voice(vc.guild)
+    if my_voice is not None and my_voice.self_deaf:
+        # Discord sends no audio to a deafened account.
+        app_logger.info("Bỏ deaf %s để nghe được voice.", bot.user)
+        await vc.guild.change_voice_state(
+            channel=vc.channel, self_mute=my_voice.self_mute, self_deaf=False
+        )
+    return vc
+
+
 class ReceiverHub:
     def __init__(self) -> None:
         self._receivers: dict[str, VoiceReceiver] = {}
@@ -47,16 +62,7 @@ class ReceiverHub:
             receiver = self._receivers.get(bot.bot_id)
             if receiver is not None and receiver.running and receiver.vc.is_connected():
                 return receiver
-            async with bot._audio_lock:
-                vc = await bot._ensure_voice_client()
-                await bot._wait_for_dave(vc)
-            my_voice = bot.my_voice(vc.guild)
-            if my_voice is not None and my_voice.self_deaf:
-                # Discord sends no audio to a deafened account.
-                app_logger.info("Bỏ deaf %s để nghe được voice.", bot.user)
-                await vc.guild.change_voice_state(
-                    channel=vc.channel, self_mute=my_voice.self_mute, self_deaf=False
-                )
+            vc = await ensure_voice(bot)
             receiver = self._attach(bot.bot_id, vc, previous=receiver)
             if self._supervisor is None or self._supervisor.done():
                 self._supervisor = asyncio.create_task(self._supervise())
