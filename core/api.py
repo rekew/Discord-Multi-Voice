@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from config import DATA_DIR, ENV_FILE, config, save_start_state
 from core.auth import create_token
+from core import music
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
 from core.tunnel import tunnel_manager
@@ -152,6 +153,29 @@ class SoundboardPlayBody(BaseModel):
     count: int = Field(default=1, ge=1, le=500)
     interval: float = Field(default=2.0, ge=0.3, le=300.0)
     name: str | None = Field(default=None, max_length=100)
+
+
+class MusicSearchBody(BaseModel):
+    """Search songs by name, or look up a link."""
+
+    query: str = Field(min_length=1, max_length=500)
+
+
+class MusicPlayBody(BaseModel):
+    """Play or queue a song: a name, a YouTube/SoundCloud/Spotify link, or a search result URL."""
+
+    query: str = Field(min_length=1, max_length=500)
+    title: str | None = Field(default=None, max_length=300)  # known title (from a search result)
+    duration: int | None = None
+    bot_id: str | None = None
+    volume: float = Field(default=1.0, ge=0.0, le=2.0)
+    play_now: bool = True
+
+
+class MusicRemoveBody(BaseModel):
+    """Remove a queued song by position (0 = next up)."""
+
+    index: int = Field(ge=0)
 
 
 class AudioStopBody(BaseModel):
@@ -795,6 +819,52 @@ async def soundboard_stop() -> dict[str, Any]:
     """Stop the soundboard loop."""
     stopped = bot_manager.stop_soundboard_loop()
     return {"success": True, "stopped": stopped, "progress": bot_manager.soundboard_progress}
+
+
+@router.post("/music/search")
+async def music_search(body: MusicSearchBody) -> dict[str, Any]:
+    """Search YouTube by name (or resolve a link) - no API key needed."""
+    try:
+        results = await music.search(body.query)
+    except music.MusicError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"success": True, "results": results}
+
+
+@router.post("/music/play")
+async def music_play(body: MusicPlayBody) -> dict[str, Any]:
+    """Play a song now, or add it to the queue; the download happens in the background."""
+    if not bot_manager._audio_targets(body.bot_id or None):
+        raise HTTPException(status_code=400, detail="No bot is currently in voice")
+    query = body.query.strip()
+    if body.title and query.startswith(("http://", "https://")) and "spotify.com" not in query:
+        track: dict[str, Any] = {"title": body.title, "url": query, "duration": body.duration}
+    else:
+        try:
+            track = await music.resolve(query)
+        except music.MusicError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    targets = bot_manager.queue_music(
+        body.bot_id or None, track, body.volume, play_now=body.play_now
+    )
+    if targets == 0:
+        raise HTTPException(status_code=400, detail="No bot is currently in voice")
+    app_logger.info(
+        "Music: %s %s", "playing" if body.play_now else "queued", track.get("title")
+    )
+    return {"success": True, "track": track, "targets": targets, "queued": len(bot_manager.music_queue)}
+
+
+@router.post("/music/skip")
+async def music_skip() -> dict[str, Any]:
+    """Skip to the next song in the queue."""
+    return {"success": bot_manager.skip_music()}
+
+
+@router.post("/music/remove")
+async def music_remove(body: MusicRemoveBody) -> dict[str, Any]:
+    """Remove a song from the queue."""
+    return {"success": bot_manager.remove_music(body.index)}
 
 
 @router.post("/audio/stop")

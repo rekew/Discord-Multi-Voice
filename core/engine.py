@@ -1468,6 +1468,13 @@ class BotManager:
         # Playlist of several files: played one after another, each after the previous finishes.
         self._playlist_task: asyncio.Task | None = None
         self.playlist: dict[str, Any] | None = None
+        # Music queue (songs by name/link, downloaded with yt-dlp one at a time).
+        self.music_queue: list[dict[str, Any]] = []
+        self.music_now: dict[str, Any] | None = None
+        self._music_task: asyncio.Task | None = None
+        self._music_prefetch: dict[str, asyncio.Task] = {}
+        # Set by skip / "play now": ends the current song (even while it's still loading).
+        self._music_skip: asyncio.Event = asyncio.Event()
         self.soundboard_progress: dict[str, Any] = {"running": False, "done": 0, "total": 0}
         self.start_timestamp: float = time.time()
 
@@ -2505,6 +2512,7 @@ class BotManager:
         """
         if not from_playlist:
             self.cancel_playlist()
+            self.cancel_music()
         targets = self._audio_targets(bot_id)
         if not targets:
             return 0, 0
@@ -2524,6 +2532,7 @@ class BotManager:
     ) -> int:
         """Play ``items`` = [(path, file_id, display name)] in order; returns the target bot count."""
         self.cancel_playlist()
+        self.cancel_music()
         targets = self._audio_targets(bot_id)
         if not targets or not items:
             return len(targets)
@@ -2574,9 +2583,145 @@ class BotManager:
                 self.playlist = None
                 self._notify_summary()
 
+    # ------------------------------------------------------------------
+    # Music queue
+    # ------------------------------------------------------------------
+    def queue_music(
+        self,
+        bot_id: int | str | None,
+        track: dict[str, Any],
+        volume: float = 1.0,
+        play_now: bool = False,
+    ) -> int:
+        """Add a resolved track (title/url/duration) to the music queue; returns target bots.
+
+        ``play_now`` puts it first and skips whatever is playing; otherwise it waits its turn.
+        """
+        targets = self._audio_targets(bot_id)
+        if not targets:
+            return 0
+        self.cancel_playlist()
+        item = {
+            "title": str(track.get("title") or track.get("url")),
+            "url": str(track["url"]),
+            "duration": track.get("duration"),
+            "thumbnail": track.get("thumbnail"),
+            "bot_id": bot_id,
+            "volume": volume,
+        }
+        if play_now:
+            self.music_queue.insert(0, item)
+        else:
+            self.music_queue.append(item)
+        if self._music_task is None or self._music_task.done():
+            self._music_task = asyncio.create_task(self._run_music())
+        elif play_now:
+            self._skip_current_music()
+        else:
+            self._prefetch_next_music()
+        self._notify_summary()
+        return len(targets)
+
+    def skip_music(self) -> bool:
+        """Skip to the next song in the queue; False if no song is playing."""
+        if self.music_now is None:
+            return False
+        self._skip_current_music()
+        return True
+
+    def remove_music(self, index: int) -> bool:
+        """Remove the queued song at ``index`` (0 = the next one)."""
+        if not 0 <= index < len(self.music_queue):
+            return False
+        self.music_queue.pop(index)
+        self._notify_summary()
+        return True
+
+    def cancel_music(self) -> None:
+        """Stop the music queue and forget it (the current song is stopped by the caller)."""
+        task = self._music_task
+        self._music_task = None
+        if task is not None and not task.done():
+            task.cancel()
+        for prefetch in self._music_prefetch.values():
+            prefetch.cancel()
+        self._music_prefetch.clear()
+        if self.music_now is not None or self.music_queue:
+            self.music_now = None
+            self.music_queue = []
+            self._notify_summary()
+
+    def _skip_current_music(self) -> None:
+        self._music_skip.set()
+        if self.music_now is not None and self.music_now.get("status") == "playing":
+            for bot in self._audio_targets(self.music_now.get("bot_id")):
+                bot.stop_audio()
+
+    async def _music_wait_skip(self, seconds: float) -> bool:
+        """Sleep up to ``seconds``; True as soon as the song is skipped."""
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(self._music_skip.wait(), seconds)
+        return self._music_skip.is_set()
+
+    def _music_download(self, url: str) -> asyncio.Task:
+        from core import music  # lazy: core.music imports this module
+
+        task = self._music_prefetch.pop(url, None)
+        if task is None or (task.done() and (task.cancelled() or task.exception())):
+            task = asyncio.create_task(music.download(url))
+        return task
+
+    def _prefetch_next_music(self) -> None:
+        """Download the next song while the current one plays, for a short gap."""
+        if self.music_queue:
+            url = self.music_queue[0]["url"]
+            if url not in self._music_prefetch:
+                self._music_prefetch[url] = self._music_download(url)
+
+    async def _run_music(self) -> None:
+        try:
+            while self.music_queue:
+                item = self.music_queue.pop(0)
+                self._music_skip.clear()
+                self.music_now = {**item, "status": "downloading"}
+                self._notify_summary()
+                try:
+                    path, _info = await self._music_download(item["url"])
+                except Exception as exc:
+                    app_logger.error("Music: skipping %s: %s", item["title"], exc)
+                    continue
+                if self._music_skip.is_set():
+                    continue  # skipped while it was loading
+                self.music_now = {**item, "status": "playing", "started_at": time.time()}
+                played, targets = await self.play_audio(
+                    item["bot_id"], path, item["volume"], from_playlist=True
+                )
+                self._notify_summary()
+                if targets == 0:
+                    app_logger.warning("Music: no bot in voice; stopping the queue.")
+                    break
+                if played == 0:
+                    continue
+                self._prefetch_next_music()
+                if await self._music_wait_skip(0.5):  # let voice start playing
+                    continue
+                while any(bot.is_playing for bot in self._audio_targets(item["bot_id"])):
+                    if await self._music_wait_skip(0.25):
+                        break
+            app_logger.info("Music queue finished.")
+        except asyncio.CancelledError:
+            raise
+        finally:
+            if self._music_task is asyncio.current_task():
+                self._music_task = None
+                self.music_now = None
+                self.music_queue = []
+                self._notify_summary()
+
     def stop_audio(self, bot_id: int | str | None) -> int:
         """Stop audio on one bot or all bots; returns the number stopped."""
         self.cancel_playlist()
+        self.cancel_music()
         if bot_id:
             targets = self._audio_targets(bot_id)
         else:
@@ -2690,6 +2835,13 @@ class BotManager:
             "channel_ids": list(self.channel_ids),
             "tokens_health": self.get_tokens_health_summary(),
             "playlist": self.playlist,
+            "music": {
+                "now": self.music_now,
+                "queue": [
+                    {"title": item["title"], "duration": item.get("duration")}
+                    for item in self.music_queue
+                ],
+            },
             "bots": [bot.to_dict() for bot in self.bots],
         }
 
