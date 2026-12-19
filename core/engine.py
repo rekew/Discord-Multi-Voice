@@ -1473,6 +1473,9 @@ class BotManager:
         self.active_mode: str = "idle"  # "idle" / "normal" / "auto_room"
         # Soundboard lặp N lần (chạy nền, dừng được từ dashboard).
         self._soundboard_task: asyncio.Task | None = None
+        # Danh sách phát nhiều file: phát lần lượt, file sau khi file trước xong.
+        self._playlist_task: asyncio.Task | None = None
+        self.playlist: dict[str, Any] | None = None
         self.soundboard_progress: dict[str, Any] = {"running": False, "done": 0, "total": 0}
         self.start_timestamp: float = time.time()
 
@@ -2500,12 +2503,16 @@ class BotManager:
         return [bot for bot in self.bots if bot.is_ready() and bot.is_in_voice]
 
     async def play_audio(
-        self, bot_id: int | str | None, path: str | Path, volume: float = 1.0
+        self, bot_id: int | str | None, path: str | Path, volume: float = 1.0,
+        *, from_playlist: bool = False,
     ) -> tuple[int, int]:
         """Phát file audio bằng một bot hoặc toàn bộ bot trong voice.
 
-        Trả về ``(số bot phát thành công, số bot mục tiêu)``.
+        Trả về ``(số bot phát thành công, số bot mục tiêu)``. Phát tay (không
+        phải từ danh sách phát) sẽ huỷ danh sách đang chạy.
         """
+        if not from_playlist:
+            self.cancel_playlist()
         targets = self._audio_targets(bot_id)
         if not targets:
             return 0, 0
@@ -2520,8 +2527,64 @@ class BotManager:
         cleanup_audio_cache()
         return played, len(targets)
 
+    def start_playlist(
+        self, bot_id: int | str | None, items: list[tuple[Path, str, str]], volume: float = 1.0
+    ) -> int:
+        """Phát lần lượt ``items`` = [(path, file_id, tên hiển thị)]; trả số bot mục tiêu."""
+        self.cancel_playlist()
+        targets = self._audio_targets(bot_id)
+        if not targets or not items:
+            return len(targets)
+        self._playlist_task = asyncio.create_task(self._run_playlist(bot_id, items, volume))
+        return len(targets)
+
+    def cancel_playlist(self) -> None:
+        task = self._playlist_task
+        self._playlist_task = None
+        if task is not None and not task.done():
+            task.cancel()
+        if self.playlist is not None:
+            self.playlist = None
+            self._notify_summary()
+
+    def _notify_summary(self) -> None:
+        """Đẩy summary mới lên dashboard (listener chỉ cần biết là có thay đổi)."""
+        if self.bots:
+            self.bots[0].notify_state_change()
+
+    async def _run_playlist(
+        self, bot_id: int | str | None, items: list[tuple[Path, str, str]], volume: float
+    ) -> None:
+        total = len(items)
+        try:
+            for index, (path, file_id, name) in enumerate(items):
+                if not path.is_file():
+                    app_logger.warning("Danh sách phát: bỏ qua %s (file không còn)", name)
+                    continue
+                with contextlib.suppress(OSError):
+                    os.utime(path)  # đang dùng: đừng để dọn cache xoá mất
+                self.playlist = {"index": index, "total": total, "file_id": file_id, "name": name}
+                played, targets = await self.play_audio(bot_id, path, volume, from_playlist=True)
+                if targets == 0:
+                    break
+                if played == 0:
+                    continue
+                await asyncio.sleep(0.5)  # để voice bắt đầu phát
+                while any(bot.is_playing for bot in self._audio_targets(bot_id)):
+                    await asyncio.sleep(0.25)
+            app_logger.info("Danh sách phát xong (%d file).", total)
+        except asyncio.CancelledError:
+            app_logger.info("Đã dừng danh sách phát.")
+            raise
+        finally:
+            if self._playlist_task is asyncio.current_task():
+                self._playlist_task = None
+                self.playlist = None
+                self._notify_summary()
+
     def stop_audio(self, bot_id: int | str | None) -> int:
         """Dừng âm thanh trên một bot hoặc toàn bộ bot; trả số bot đã dừng."""
+        self.cancel_playlist()
         if bot_id:
             targets = self._audio_targets(bot_id)
         else:
@@ -2634,6 +2697,7 @@ class BotManager:
             "leaders": leaders,
             "channel_ids": list(self.channel_ids),
             "tokens_health": self.get_tokens_health_summary(),
+            "playlist": self.playlist,
             "bots": [bot.to_dict() for bot in self.bots],
         }
 
