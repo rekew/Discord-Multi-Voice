@@ -3340,8 +3340,10 @@ input.invalid{border-color:var(--red) !important;}
   /* ---------- Listen in (hear what a bot hears) ---------- */
   var listenBot = $('listen-bot'), listenBtn = $('listen-btn'), listenBtnLabel = $('listen-btn-label'), listenSpinner = $('listen-spinner');
   var listenVolume = $('listen-volume'), listenSpeakersEl = $('listen-speakers'), listenStatus = $('listen-status');
-  var LISTEN_RATE = 24000, LISTEN_BUFFER = 0.15;
-  var listen = {ws: null, ctx: null, gain: null, speakers: {}, order: [], botId: null, timer: null};
+  // LISTEN_BUFFER is the starting jitter buffer; it grows per speaker (up to
+  // LISTEN_BUFFER_MAX) whenever that speaker's audio runs dry mid-sentence.
+  var LISTEN_RATE = 24000, LISTEN_BUFFER = 0.12, LISTEN_BUFFER_MAX = 0.4, LISTEN_FADE = 96;
+  var listen = {ws: null, ctx: null, gain: null, limiter: null, speakers: {}, order: [], botId: null, timer: null};
   try { listenVolume.value = localStorage.getItem('mgl_listen_volume') || '100'; } catch (e) {}
   function renderListenBots(bots){
     var current = listenBot.value || listen.botId || '';
@@ -3379,7 +3381,7 @@ input.invalid{border-color:var(--red) !important;}
   function listenSpeaker(uid){
     var sp = listen.speakers[uid];
     if (!sp) {
-      sp = listen.speakers[uid] = {name: uid, next: 0, last: 0, muted: false, gain: listen.ctx.createGain()};
+      sp = listen.speakers[uid] = {name: uid, next: 0, last: 0, delay: LISTEN_BUFFER, muted: false, gain: listen.ctx.createGain()};
       sp.gain.connect(listen.gain);
       listen.order.push(uid);
       renderListenSpeakers();
@@ -3387,23 +3389,40 @@ input.invalid{border-color:var(--red) !important;}
     return sp;
   }
   function listenPlay(buf){
-    var view = new DataView(buf);
-    if (view.getUint8(0) !== 1 || buf.byteLength <= 9) { return; }
-    var uid = view.getBigUint64(1).toString();
-    var pcm = new Int16Array(buf.slice(9));
+    // A message holds one or more records: type(1) + user id(8) + byte length(2) + PCM.
+    var view = new DataView(buf), off = 0;
+    while (off + 11 <= buf.byteLength) {
+      if (view.getUint8(off) !== 1) { return; }
+      var uid = view.getBigUint64(off + 1).toString();
+      var len = view.getUint16(off + 9);
+      off += 11;
+      if (off + len > buf.byteLength) { return; }
+      if (len >= 2) { listenSchedule(uid, new Int16Array(buf.slice(off, off + (len & ~1)))); }
+      off += len;
+    }
+  }
+  function listenSchedule(uid, pcm){
     var ctx = listen.ctx, sp = listenSpeaker(uid);
     var audio = ctx.createBuffer(1, pcm.length, LISTEN_RATE);
     var data = audio.getChannelData(0);
     for (var i = 0; i < pcm.length; i++) { data[i] = pcm[i] / 32768; }
+    var now = ctx.currentTime, wall = performance.now();
+    if (sp.next < now + 0.01) {
+      // Ran dry. If it happened mid-speech the network is jittery: buffer more.
+      if (sp.last && wall - sp.last < 400) { sp.delay = Math.min(sp.delay + 0.04, LISTEN_BUFFER_MAX); }
+      sp.next = now + sp.delay;
+      // Fade in so restarting after a gap doesn't click.
+      var fade = Math.min(LISTEN_FADE, data.length);
+      for (var j = 0; j < fade; j++) { data[j] *= j / fade; }
+    } else if (sp.next > now + sp.delay + 0.5) {
+      sp.next = now + sp.delay; // drifted too far ahead: catch up
+    }
     var src = ctx.createBufferSource();
     src.buffer = audio;
     src.connect(sp.gain);
-    var now = ctx.currentTime;
-    // Small jitter buffer; resync if we fell behind or drifted too far ahead.
-    if (sp.next < now + 0.02 || sp.next > now + 1.0) { sp.next = now + LISTEN_BUFFER; }
     src.start(sp.next);
     sp.next += audio.duration;
-    sp.last = performance.now();
+    sp.last = wall;
   }
   function listenTick(){
     var now = performance.now();
@@ -3428,7 +3447,7 @@ input.invalid{border-color:var(--red) !important;}
     }
     if (listen.timer) { clearInterval(listen.timer); listen.timer = null; }
     if (listen.ctx) { try { listen.ctx.close(); } catch (e) {} }
-    listen.ctx = null; listen.gain = null; listen.speakers = {}; listen.order = [];
+    listen.ctx = null; listen.gain = null; listen.limiter = null; listen.speakers = {}; listen.order = [];
     setBusy(listenBtn, listenSpinner, false);
     setListenStatus(null);
     listenUpdateButton();
@@ -3440,10 +3459,16 @@ input.invalid{border-color:var(--red) !important;}
     if (!botId) { toast(t('listen_no_bots'), 'error'); return; }
     var Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) { toast('Web Audio is not supported in this browser.', 'error'); return; }
-    listen.ctx = new Ctx();
+    try { listen.ctx = new Ctx({latencyHint: 'playback'}); } catch (e) { listen.ctx = new Ctx(); }
     listen.gain = listen.ctx.createGain();
     listen.gain.gain.value = (parseFloat(listenVolume.value) || 100) / 100;
-    listen.gain.connect(listen.ctx.destination);
+    // Several people talking at once sum past full scale and clip into
+    // harsh noise; a fast limiter keeps the mix clean.
+    var lim = listen.limiter = listen.ctx.createDynamicsCompressor();
+    lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 20;
+    lim.attack.value = 0.002; lim.release.value = 0.2;
+    listen.gain.connect(lim);
+    lim.connect(listen.ctx.destination);
     listen.botId = botId; listen.speakers = {}; listen.order = [];
     var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     var ws = new WebSocket(proto + location.host + '/ws/listen');

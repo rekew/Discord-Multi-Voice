@@ -114,9 +114,13 @@ class VoiceReceiver:
         self._warned: set[str] = set()
         self._candidates: list[int] = []
         self._unknown_ssrcs: set[int] = set()
+        # SSRC → monotonic time of the next identification attempt. Trying
+        # DAVE decrypt against every member on every packet starves the
+        # socket thread when several unknown people talk at once.
+        self._identify_after: dict[int, float] = {}
         self.stats = {
             "packets": 0, "decoded": 0, "unknown_ssrc": 0, "ignored": 0,
-            "dropped": 0, "dave_errors": 0, "identified": 0,
+            "dropped": 0, "dave_errors": 0, "opus_errors": 0, "identified": 0,
         }
 
     # ------------------------------------------------------------------
@@ -219,6 +223,9 @@ class VoiceReceiver:
         if user_id is None:
             # Chưa nhận SPEAKING cho SSRC này (người nói từ trước khi bot
             # bắt đầu nghe): đoán user bằng cách thử giải mã DAVE.
+            if time.monotonic() < self._identify_after.get(ssrc, 0.0):
+                self.stats["unknown_ssrc"] += 1
+                return
             found = self._identify(ssrc, payload)
             if found is None:
                 self.stats["unknown_ssrc"] += 1
@@ -250,6 +257,7 @@ class VoiceReceiver:
             try:
                 frames.append(speaker.decoder.decode(opus, fec=False))
             except Exception as exc:
+                self.stats["opus_errors"] += 1
                 self._warn_once("opus", "Opus decode lỗi: %s", exc)
                 return
             now = time.monotonic()
@@ -309,6 +317,7 @@ class VoiceReceiver:
         elif len(candidates) == 1:
             user_id, opus = candidates[0], payload
         if user_id is None:
+            self._identify_after[ssrc] = time.monotonic() + 0.25
             if ssrc not in self._unknown_ssrcs:
                 self._unknown_ssrcs.add(ssrc)
                 app_logger.info(
@@ -318,6 +327,7 @@ class VoiceReceiver:
             return None
         with self._lock:
             self._ssrc_users[ssrc] = user_id
+        self._identify_after.pop(ssrc, None)
         self.stats["identified"] += 1
         app_logger.info("Nhận diện người nói: SSRC %s → user %s", ssrc, user_id)
         return user_id, opus
