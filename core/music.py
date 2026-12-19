@@ -3,6 +3,11 @@
 No API keys: search and download go through yt-dlp. A Spotify track link is
 turned into "artist - title" from the public track page and then searched on
 YouTube, because Spotify's own audio is DRM-protected.
+
+When YouTube refuses a download (e.g. "Sign in to confirm you're not a bot"),
+the same song is looked up on SoundCloud instead. Optionally, yt-dlp can use
+your own YouTube sign-in: put a cookies file at ``youtube_cookies.txt`` in the
+data folder, or set ``YTDLP_COOKIES_FROM_BROWSER`` (e.g. ``chrome``).
 """
 
 from __future__ import annotations
@@ -18,7 +23,7 @@ from typing import Any
 
 import aiohttp
 
-from core.engine import AUDIO_CACHE_DIR
+from core.engine import _DATA_DIR, AUDIO_CACHE_DIR
 from core.logger import app_logger
 
 SEARCH_LIMIT = 8
@@ -38,6 +43,15 @@ _YOUTUBE_ID = re.compile(
     r"^https?://(?:www\.|m\.|music\.)?(?:youtube\.com/watch\?(?:.*&)?v=|youtu\.be/|youtube\.com/shorts/)([A-Za-z0-9_-]{11})",
     re.IGNORECASE,
 )
+# Bits of YouTube titles that hurt a search on another site.
+_TITLE_NOISE = re.compile(
+    r"[\(\[][^\)\]]*(official|video|audio|lyric|visuali[sz]er|hd|hq|4k|remaster|mv|m/v)[^\)\]]*[\)\]]"
+    r"|\bofficial\s+(music\s+)?(video|audio|track)\b|[\"“”]",
+    re.IGNORECASE,
+)
+# SoundCloud Go+ tracks only give non-subscribers a 30 s preview.
+_PREVIEW_SECONDS = 31
+COOKIES_FILE = _DATA_DIR / "youtube_cookies.txt"
 _META = re.compile(r'<meta\s+property="(og:title|og:description)"\s+content="([^"]*)"', re.IGNORECASE)
 
 
@@ -76,6 +90,12 @@ def _base_options() -> dict[str, Any]:
     runtimes = {name: {} for name in ("deno", "node", "bun") if shutil.which(name)}
     if runtimes:
         options["js_runtimes"] = runtimes
+    # Optional: the user's own YouTube sign-in (YouTube's suggested fix for its bot check).
+    browser = os.getenv("YTDLP_COOKIES_FROM_BROWSER", "").strip()
+    if browser:
+        options["cookiesfrombrowser"] = (browser,)
+    elif COOKIES_FILE.is_file():
+        options["cookiefile"] = str(COOKIES_FILE)
     return options
 
 
@@ -162,7 +182,15 @@ async def search(query: str, limit: int = SEARCH_LIMIT) -> list[dict[str, Any]]:
     except MusicError:
         raise
     except Exception as exc:
-        raise MusicError(f"Search failed: {_clean_error(exc)}") from exc
+        if not target.startswith("ytsearch"):
+            raise MusicError(f"Search failed: {_clean_error(exc)}") from exc
+        # YouTube search refused: search SoundCloud instead.
+        app_logger.warning("YouTube search failed (%s); searching SoundCloud.", _clean_error(exc))
+        target = "scsearch" + target.split(":", 1)[0][len("ytsearch"):] + ":" + target.split(":", 1)[1]
+        try:
+            results = await asyncio.wait_for(asyncio.to_thread(run), SEARCH_TIMEOUT_SECONDS)
+        except Exception as sc_exc:
+            raise MusicError(f"Search failed: {_clean_error(exc)}") from sc_exc
     if not results:
         raise MusicError("Nothing found")
     return results
@@ -173,7 +201,62 @@ async def resolve(query: str) -> dict[str, Any]:
     return (await search(query, limit=1))[0]
 
 
-async def download(url: str) -> tuple[Path, dict[str, Any]]:
+async def download(
+    url: str, title: str | None = None, duration: float | None = None
+) -> tuple[Path, dict[str, Any]]:
+    """Download a track's audio; if YouTube refuses, play the same song from SoundCloud.
+
+    Returns ``(path, info)``; ``info["source"]`` says where the audio came from.
+    """
+    try:
+        return await _download(url)
+    except MusicError as exc:
+        if not (_YOUTUBE_ID.match(url) and title):
+            raise
+        youtube_error = exc
+    app_logger.warning("YouTube refused %s (%s); trying SoundCloud.", title, youtube_error)
+    try:
+        track = await _soundcloud_match(title, duration)
+        path, info = await _download(track["url"])
+    except MusicError as exc:
+        raise MusicError(f"{youtube_error} | SoundCloud: {exc}") from exc
+    info["source"] = "SoundCloud"
+    info["title"] = track["title"]
+    return path, info
+
+
+def clean_title(title: str) -> str:
+    """Strip "(Official Video)", "[HD]", quotes etc. so other sites find the song."""
+    text = _TITLE_NOISE.sub(" ", title)
+    return re.sub(r"\s+", " ", text).strip(" -–|") or title
+
+
+async def _soundcloud_match(title: str, duration: float | None) -> dict[str, Any]:
+    """Best SoundCloud result for a song: no 30 s previews, length closest to ``duration``."""
+    yt_dlp = _yt_dlp()
+    query = clean_title(title)
+
+    def run() -> list[dict[str, Any]]:
+        options = {**_base_options(), "skip_download": True, "extract_flat": "in_playlist"}
+        with yt_dlp.YoutubeDL(options) as ydl:
+            info = ydl.extract_info(f"scsearch6:{query}", download=False)
+        return [_entry_info(e) for e in (info.get("entries") or []) if e]
+
+    try:
+        results = await asyncio.wait_for(asyncio.to_thread(run), SEARCH_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError as exc:
+        raise MusicError("search took too long") from exc
+    except Exception as exc:
+        raise MusicError(_clean_error(exc)) from exc
+    full = [r for r in results if (r["duration"] or 0) > _PREVIEW_SECONDS]
+    if not full:
+        raise MusicError(f"no full-length match for “{query}”")
+    if duration:
+        full.sort(key=lambda r: abs((r["duration"] or 0) - duration))
+    return full[0]
+
+
+async def _download(url: str) -> tuple[Path, dict[str, Any]]:
     """Download the audio of one track into the audio cache; reuses an earlier download."""
     yt_dlp = _yt_dlp()
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -186,7 +269,7 @@ async def download(url: str) -> tuple[Path, dict[str, Any]]:
         ]
         if cached:
             _touch(cached[0])
-            return cached[0], {"url": url}
+            return cached[0], {"url": url, "source": "YouTube"}
 
     def too_long(info: dict[str, Any], *, incomplete: bool) -> str | None:
         duration = info.get("duration")
@@ -211,7 +294,7 @@ async def download(url: str) -> tuple[Path, dict[str, Any]]:
         if not path.is_file():
             reason = too_long(info, incomplete=False)
             raise MusicError(reason or "Download failed (file too big or unavailable)")
-        return path, _entry_info(info)
+        return path, {**_entry_info(info), "source": info.get("extractor_key") or "YouTube"}
 
     try:
         path, info = await asyncio.wait_for(asyncio.to_thread(run), DOWNLOAD_TIMEOUT_SECONDS)

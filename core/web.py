@@ -1700,7 +1700,7 @@ input.invalid{border-color:var(--red) !important;}
       btn_music_search: 'Search', btn_music_play: 'Play', music_now: 'Now playing', music_up_next: 'Up next', music_results: 'Results',
       music_downloading: 'Loading…', btn_music_play_now: 'Play now', btn_music_queue: 'Add to queue', btn_music_skip: 'Skip', btn_music_remove: 'Remove',
       err_music_query: 'Enter a song name or a link.', msg_music_playing: 'Playing: {title}', msg_music_queued: 'Added to queue (#{n}): {title}',
-      msg_music_skipped: 'Skipped.',
+      msg_music_skipped: 'Skipped.', music_from: 'from {source}', err_music_failed: 'Couldn’t play “{title}”: {message}',
       confirm_relay_reset_msg: 'Forget the kicked tokens? Relay will send them in again, starting from the top of the list.',
       msg_relay_reset: 'Cleared {n} kicked token(s).',
       confirm_stop_msg: 'Stop all bots and disconnect them from voice channels?',
@@ -3627,7 +3627,7 @@ input.invalid{border-color:var(--red) !important;}
   var musicPlayer = $('music-player'), musicNowEl = $('music-now'), musicQueueWrap = $('music-queue-wrap'), musicQueueEl = $('music-queue');
   var musicResultsWrap = $('music-results-wrap'), musicResultsEl = $('music-results');
   var musicTarget = $('music-target'), musicVolume = $('music-volume');
-  var musicResults = [], musicHtml = '';
+  var musicResults = [], musicHtml = '', musicErrorAt = null;
   function musicVolumeValue(){
     var v = parseFloat(musicVolume.value);
     if (!isFinite(v)) { v = 100; }
@@ -3658,9 +3658,20 @@ input.invalid{border-color:var(--red) !important;}
   }
   function renderMusic(state){
     var now = state && state.now, queue = (state && state.queue) || [];
+    var err = state && state.error;
+    if (err && err.at !== musicErrorAt) {
+      // First summary after page load: remember the old error without toasting it.
+      if (musicErrorAt !== null || Date.now() / 1000 - err.at < 30) {
+        var msg = String(err.message || '').split(' | ')[0].replace(/^Download failed:\s*/, '');
+        if (msg.length > 160) { msg = msg.slice(0, 160) + '…'; }
+        toast(t('err_music_failed').replace('{title}', err.title).replace('{message}', msg), 'error');
+      }
+      musicErrorAt = err.at;
+    }
     var html = '';
     if (now) {
-      var sub = now.status === 'downloading' ? t('music_downloading') : fmtDuration(now.duration);
+      var sub = now.status === 'downloading' ? t('music_downloading')
+        : [fmtDuration(now.duration), now.source && now.source !== 'Youtube' && now.source !== 'YouTube' ? t('music_from').replace('{source}', now.source) : ''].filter(Boolean).join(' · ');
       html = musicRow({title: now.title, sub: sub, thumb: now.thumbnail, playing: now.status === 'playing',
         buttons: iconBtn('data-music-skip', '1', 'skip', 'btn_music_skip') + iconBtn('data-music-stop', '1', 'stop', 'btn_stop_audio')});
     }

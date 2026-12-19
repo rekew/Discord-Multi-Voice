@@ -1558,6 +1558,8 @@ class BotManager:
         self._music_prefetch: dict[str, asyncio.Task] = {}
         # Set by skip / "play now": ends the current song (even while it's still loading).
         self._music_skip: asyncio.Event = asyncio.Event()
+        # Last song that couldn't be loaded, shown in the dashboard.
+        self.music_error: dict[str, Any] | None = None
         self.soundboard_progress: dict[str, Any] = {"running": False, "done": 0, "total": 0}
         self.start_timestamp: float = time.time()
 
@@ -2972,20 +2974,22 @@ class BotManager:
             await asyncio.wait_for(self._music_skip.wait(), seconds)
         return self._music_skip.is_set()
 
-    def _music_download(self, url: str) -> asyncio.Task:
+    def _music_download(self, item: dict[str, Any]) -> asyncio.Task:
         from core import music  # lazy: core.music imports this module
 
-        task = self._music_prefetch.pop(url, None)
+        task = self._music_prefetch.pop(item["url"], None)
         if task is None or (task.done() and (task.cancelled() or task.exception())):
-            task = asyncio.create_task(music.download(url))
+            task = asyncio.create_task(
+                music.download(item["url"], item.get("title"), item.get("duration"))
+            )
         return task
 
     def _prefetch_next_music(self) -> None:
         """Download the next song while the current one plays, for a short gap."""
         if self.music_queue:
-            url = self.music_queue[0]["url"]
-            if url not in self._music_prefetch:
-                self._music_prefetch[url] = self._music_download(url)
+            item = self.music_queue[0]
+            if item["url"] not in self._music_prefetch:
+                self._music_prefetch[item["url"]] = self._music_download(item)
 
     async def _run_music(self) -> None:
         try:
@@ -2995,13 +2999,28 @@ class BotManager:
                 self.music_now = {**item, "status": "downloading"}
                 self._notify_summary()
                 try:
-                    path, _info = await self._music_download(item["url"])
+                    path, info = await self._music_download(item)
                 except Exception as exc:
                     app_logger.error("Music: skipping %s: %s", item["title"], exc)
+                    self.music_error = {
+                        "title": item["title"],
+                        "message": str(exc),
+                        "at": time.time(),
+                    }
+                    self._notify_summary()
                     continue
                 if self._music_skip.is_set():
                     continue  # skipped while it was loading
-                self.music_now = {**item, "status": "playing", "started_at": time.time()}
+                self.music_now = {
+                    **item,
+                    "status": "playing",
+                    "started_at": time.time(),
+                    "source": info.get("source"),
+                }
+                if info.get("source") == "SoundCloud":
+                    app_logger.info(
+                        "Music: playing %s from SoundCloud (%s)", item["title"], info.get("title")
+                    )
                 played, targets = await self.play_audio(
                     item["bot_id"], path, item["volume"], from_playlist=True
                 )
@@ -3145,6 +3164,7 @@ class BotManager:
             "tokens_health": self.get_tokens_health_summary(),
             "playlist": self.playlist,
             "music": {
+                "error": self.music_error,
                 "now": self.music_now,
                 "queue": [
                     {"title": item["title"], "duration": item.get("duration")}
