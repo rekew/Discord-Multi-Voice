@@ -454,6 +454,15 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 
 /* ---------- Settings ---------- */
 .panel-sub{color:var(--text-faint);font-size:12px;margin-top:2px;}
+.hotkeys-list{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px;}
+.hotkey-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);flex-wrap:wrap;}
+.hotkey-row .hk-text{flex:1;min-width:180px;display:flex;flex-direction:column;gap:2px;}
+.hotkey-row .hk-name{font-weight:600;font-size:13.5px;}
+.hotkey-row .hk-desc{font-size:12px;color:var(--text-muted);}
+.hotkey-row kbd{font:600 12.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;padding:6px 9px;border-radius:6px;border:1px solid var(--border);border-bottom-width:2px;background:var(--surface);min-width:34px;text-align:center;white-space:nowrap;}
+.hotkey-row kbd.none{color:var(--text-faint);font-weight:500;}
+.hotkey-row.capturing kbd{border-color:var(--accent);color:var(--accent);}
+.hotkey-row .btn{min-height:30px;padding:4px 12px;font-size:12.5px;}
 .settings-group{padding:14px 0;border-top:1px solid var(--border);}
 .settings-group:first-of-type{border-top:none;padding-top:2px;}
 .settings-group-title{font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--text-faint);margin-bottom:12px;}
@@ -794,6 +803,9 @@ input.invalid{border-color:var(--red) !important;}
       </button>
       <button type="button" class="tab-btn" id="tab-log" role="tab" aria-selected="false" aria-controls="panel-log" data-tab="log" tabindex="-1">
         <span class="ico" data-icon="activity"></span><span data-i18n="tab_log">Log</span>
+      </button>
+      <button type="button" class="tab-btn" id="tab-hotkeys" role="tab" aria-selected="false" aria-controls="panel-hotkeys" data-tab="hotkeys" tabindex="-1">
+        <span class="ico" data-icon="keyboard"></span><span data-i18n="tab_hotkeys">Hotkeys</span>
       </button>
       <button type="button" class="tab-btn" id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings" data-tab="settings" tabindex="-1">
         <span class="ico" data-icon="settings"></span><span data-i18n="tab_settings">Settings</span>
@@ -1310,6 +1322,25 @@ input.invalid{border-color:var(--red) !important;}
 
     </div>
 
+    <div class="tab-panel" id="panel-hotkeys" role="tabpanel" aria-labelledby="tab-hotkeys" tabindex="0" hidden>
+      <div class="bottom-grid">
+      <section class="panel" id="hotkeys-panel">
+        <div class="panel-head">
+          <div>
+            <h2 data-i18n="hotkeys_title">Hotkeys</h2>
+            <div class="panel-sub" data-i18n="hotkeys_subtitle">Work while this dashboard tab is focused. Saved in this browser.</div>
+          </div>
+          <span class="logo-mark"><span class="ico" data-icon="keyboard"></span></span>
+        </div>
+        <div id="hotkeys-list" class="hotkeys-list"></div>
+        <span class="hint" data-i18n="hotkeys_hint">Click Change, then press the new key (with Ctrl / Alt / Shift / Cmd if you like). Esc cancels, Backspace removes the hotkey. Keys without Ctrl, Alt or Cmd are ignored while you type in a text box.</span>
+        <div class="modal-actions" style="margin-top:14px">
+          <button id="hotkeys-reset" class="btn" type="button" data-i18n="btn_hotkeys_reset">Reset to defaults</button>
+        </div>
+      </section>
+      </div>
+    </div>
+
     <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0" hidden>
       <div class="bottom-grid">
       <section class="panel" id="settings-panel">
@@ -1446,6 +1477,7 @@ input.invalid{border-color:var(--red) !important;}
     save: svg('<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>'),
     check: svg('<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'),
     info: svg('<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="16" y2="12"/><line x1="12" x2="12.01" y1="8" y2="8"/>'),
+    keyboard: svg('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8"/>'),
     key: svg('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'),
     move: svg('<path d="M3 5v14"/><path d="M21 12H7"/><path d="m15 18 6-6-6-6"/>'),
     message: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
@@ -1499,7 +1531,15 @@ input.invalid{border-color:var(--red) !important;}
       inbox_no_bots: 'No ready bots.', inbox_load_older: 'Load older messages', inbox_empty_chat: 'No messages yet.',
       ph_inbox_input: 'Write a message… (Enter to send, Shift+Enter for a new line)', inbox_group: 'Group', inbox_you: 'You',
       inbox_new_dm: 'New DM for {bot} from {who}', inbox_attachment: 'attachment', inbox_sticker: 'sticker', inbox_embed: 'embed',
-      tab_control: 'Control', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings',
+      tab_control: 'Control', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings', tab_hotkeys: 'Hotkeys',
+      hotkeys_title: 'Hotkeys', hotkeys_subtitle: 'Work while this dashboard tab is focused. Saved in this browser.',
+      hotkeys_hint: 'Click Change, then press the new key (with Ctrl / Alt / Shift / Cmd if you like). Esc cancels, Backspace removes the hotkey. Keys without Ctrl, Alt or Cmd are ignored while you type in a text box.',
+      btn_hotkeys_reset: 'Reset to defaults', btn_hotkey_change: 'Change', btn_hotkey_cancel: 'Cancel', hotkey_none: 'Not set', hotkey_press: 'Press a key…',
+      hk_ptt: 'Push to talk', hk_ptt_desc: 'Hold to talk; release to send it to the bots (same as the Talk button).',
+      hk_stop: 'Stop audio', hk_stop_desc: 'Stop whatever the bots are playing.',
+      hk_listen: 'Listen in on / off', hk_listen_desc: 'Start or stop hearing the voice channel in this browser.',
+      msg_hotkey_moved: 'That key was used by “{name}” — moved it here.', msg_hotkeys_reset: 'Hotkeys reset to defaults.',
+      msg_listen_starting: 'Listen in: starting…',
       controls_title: 'Controls',
       lbl_mode: 'Mode', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
       lbl_channel_ids: 'Channel IDs', ph_channel_ids: 'e.g. 123456789 987654321',
@@ -1699,7 +1739,15 @@ input.invalid{border-color:var(--red) !important;}
       inbox_no_bots: 'Không có bot ready.', inbox_load_older: 'Tải tin nhắn cũ hơn', inbox_empty_chat: 'Chưa có tin nhắn.',
       ph_inbox_input: 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)', inbox_group: 'Nhóm', inbox_you: 'Bạn',
       inbox_new_dm: 'DM mới cho {bot} từ {who}', inbox_attachment: 'tệp', inbox_sticker: 'sticker', inbox_embed: 'embed',
-      tab_control: 'Điều khiển', tab_tokens: 'Token', tab_log: 'Nhật ký', tab_settings: 'Cài đặt',
+      tab_control: 'Điều khiển', tab_tokens: 'Token', tab_log: 'Nhật ký', tab_settings: 'Cài đặt', tab_hotkeys: 'Phím tắt',
+      hotkeys_title: 'Phím tắt', hotkeys_subtitle: 'Hoạt động khi tab dashboard này đang được chọn. Lưu trong trình duyệt này.',
+      hotkeys_hint: 'Bấm Đổi rồi nhấn phím mới (có thể kèm Ctrl / Alt / Shift / Cmd). Esc để huỷ, Backspace để xoá phím tắt. Phím không kèm Ctrl, Alt hoặc Cmd sẽ bị bỏ qua khi đang gõ trong ô nhập.',
+      btn_hotkeys_reset: 'Khôi phục mặc định', btn_hotkey_change: 'Đổi', btn_hotkey_cancel: 'Huỷ', hotkey_none: 'Chưa đặt', hotkey_press: 'Nhấn một phím…',
+      hk_ptt: 'Giữ để nói', hk_ptt_desc: 'Giữ phím trong lúc nói; thả ra để gửi cho bot (như nút Nói).',
+      hk_stop: 'Dừng âm thanh', hk_stop_desc: 'Dừng mọi thứ bot đang phát.',
+      hk_listen: 'Bật / tắt nghe trực tiếp', hk_listen_desc: 'Bắt đầu hoặc dừng nghe voice channel trong trình duyệt này.',
+      msg_hotkey_moved: 'Phím này đang dùng cho “{name}” — đã chuyển sang đây.', msg_hotkeys_reset: 'Đã khôi phục phím tắt mặc định.',
+      msg_listen_starting: 'Nghe trực tiếp: đang bắt đầu…',
       controls_title: 'Điều khiển',
       lbl_mode: 'Chế độ', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
       lbl_channel_ids: 'Channel IDs', ph_channel_ids: 'VD: 123456789 987654321',
@@ -2058,6 +2106,7 @@ input.invalid{border-color:var(--red) !important;}
     renderTokenRows();
     renderNonValidGroup();
     renderWebhookStatus();
+    if (hotkeysReady) { renderHotkeys(); }
   }
   document.addEventListener('click', function(event){
     var btn = event.target.closest('.lang-btn');
@@ -3457,6 +3506,165 @@ input.invalid{border-color:var(--red) !important;}
     event.preventDefault();
     if (micRecording()) { micStop(true); } else { micStart(); }
   });
+
+  /* ---------- Hotkeys (while this tab is focused; saved in localStorage) ---------- */
+  // A binding is {code, ctrl, alt, shift, meta}; event.code keeps it working on any keyboard layout.
+  var HOTKEY_STORAGE = 'mgl_hotkeys', hotkeysReady = false;
+  var HOTKEY_ACTIONS = [
+    {id: 'ptt', name: 'hk_ptt', desc: 'hk_ptt_desc', hold: true, def: {code: 'Backquote'}},
+    {id: 'stop', name: 'hk_stop', desc: 'hk_stop_desc', def: {code: 'KeyS', alt: true}},
+    {id: 'listen', name: 'hk_listen', desc: 'hk_listen_desc', def: {code: 'KeyL', alt: true}}
+  ];
+  var IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  var hotkeys = {}, hotkeyCapture = null, pttHeld = null;
+  function hotkeyDefaults(){
+    var out = {};
+    HOTKEY_ACTIONS.forEach(function(a){ out[a.id] = a.def ? JSON.parse(JSON.stringify(a.def)) : null; });
+    return out;
+  }
+  function hotkeysLoad(){
+    hotkeys = hotkeyDefaults();
+    try {
+      var saved = JSON.parse(localStorage.getItem(HOTKEY_STORAGE) || 'null');
+      if (saved && typeof saved === 'object') {
+        HOTKEY_ACTIONS.forEach(function(a){ if (a.id in saved) { hotkeys[a.id] = saved[a.id]; } });
+      }
+    } catch (e) {}
+  }
+  function hotkeysSave(){
+    try { localStorage.setItem(HOTKEY_STORAGE, JSON.stringify(hotkeys)); } catch (e) {}
+  }
+  var MODIFIER_CODES = ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight'];
+  function hotkeyKeyName(code){
+    if (/^Key[A-Z]$/.test(code)) { return code.slice(3); }
+    if (/^Digit\d$/.test(code)) { return code.slice(5); }
+    if (/^Numpad/.test(code)) { return 'Num ' + code.slice(6); }
+    var names = {Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';',
+      Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: 'Space', Enter: 'Enter', Tab: 'Tab', CapsLock: 'Caps Lock',
+      ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Insert: 'Ins', Delete: 'Del', Home: 'Home', End: 'End',
+      PageUp: 'PgUp', PageDown: 'PgDn', IntlBackslash: '§'};
+    return names[code] || code;
+  }
+  function hotkeyLabel(b){
+    if (!b || !b.code) { return ''; }
+    var parts = [];
+    if (IS_MAC) {
+      if (b.ctrl) { parts.push('⌃'); } if (b.alt) { parts.push('⌥'); } if (b.shift) { parts.push('⇧'); } if (b.meta) { parts.push('⌘'); }
+      return parts.join('') + hotkeyKeyName(b.code);
+    }
+    if (b.ctrl) { parts.push('Ctrl'); } if (b.alt) { parts.push('Alt'); } if (b.shift) { parts.push('Shift'); } if (b.meta) { parts.push('Win'); }
+    parts.push(hotkeyKeyName(b.code));
+    return parts.join('+');
+  }
+  function hotkeySame(a, b){
+    return !!a && !!b && a.code === b.code && !!a.ctrl === !!b.ctrl && !!a.alt === !!b.alt && !!a.shift === !!b.shift && !!a.meta === !!b.meta;
+  }
+  function hotkeyFromEvent(e){
+    return {code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey};
+  }
+  function renderHotkeys(){
+    var list = $('hotkeys-list');
+    list.innerHTML = HOTKEY_ACTIONS.map(function(a){
+      var b = hotkeys[a.id], capturing = hotkeyCapture === a.id;
+      var key = capturing ? esc(t('hotkey_press')) : (b && b.code ? esc(hotkeyLabel(b)) : esc(t('hotkey_none')));
+      return '<div class="hotkey-row' + (capturing ? ' capturing' : '') + '">'
+        + '<span class="hk-text"><span class="hk-name">' + esc(t(a.name)) + '</span><span class="hk-desc">' + esc(t(a.desc)) + '</span></span>'
+        + '<kbd class="' + (b && b.code || capturing ? '' : 'none') + '">' + key + '</kbd>'
+        + '<button class="btn" type="button" data-hotkey-change="' + a.id + '">' + esc(t(capturing ? 'btn_hotkey_cancel' : 'btn_hotkey_change')) + '</button></div>';
+    }).join('');
+    var ptt = hotkeys.ptt && hotkeys.ptt.code ? ' (' + hotkeyLabel(hotkeys.ptt) + ')' : '';
+    ttsMic.title = t('hint_tts_mic') + ptt;
+  }
+  $('hotkeys-list').addEventListener('click', function(event){
+    var btn = event.target.closest('[data-hotkey-change]');
+    if (!btn) { return; }
+    var id = btn.getAttribute('data-hotkey-change');
+    hotkeyCapture = hotkeyCapture === id ? null : id;
+    renderHotkeys();
+  });
+  $('hotkeys-reset').addEventListener('click', function(){
+    hotkeyCapture = null;
+    hotkeys = hotkeyDefaults();
+    hotkeysSave();
+    renderHotkeys();
+    toast(t('msg_hotkeys_reset'), 'success');
+  });
+  function hotkeyCaptureKey(e){
+    e.preventDefault();
+    e.stopPropagation();
+    if (MODIFIER_CODES.indexOf(e.code) !== -1) { return; } // wait for the real key
+    var id = hotkeyCapture;
+    if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) { hotkeyCapture = null; renderHotkeys(); return; }
+    if ((e.code === 'Backspace' || e.code === 'Delete') && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+      hotkeys[id] = null;
+    } else {
+      var b = hotkeyFromEvent(e);
+      HOTKEY_ACTIONS.forEach(function(a){
+        if (a.id !== id && hotkeySame(hotkeys[a.id], b)) {
+          hotkeys[a.id] = null;
+          toast(t('msg_hotkey_moved').replace('{name}', t(a.name)), 'info');
+        }
+      });
+      hotkeys[id] = b;
+    }
+    hotkeyCapture = null;
+    hotkeysSave();
+    renderHotkeys();
+  }
+  function hotkeyTyping(e){
+    var el = e.target;
+    if (!el || el === document.body) { return false; }
+    var tag = (el.tagName || '').toLowerCase();
+    if (tag === 'textarea' || tag === 'select' || el.isContentEditable) { return true; }
+    if (tag === 'input') {
+      var type = (el.type || 'text').toLowerCase();
+      return ['checkbox', 'radio', 'button', 'submit', 'range', 'color', 'file'].indexOf(type) === -1;
+    }
+    return false;
+  }
+  function hotkeysBlocked(){
+    return !token || !loginScreen.classList.contains('hidden');
+  }
+  function pttRelease(){
+    if (!pttHeld) { return; }
+    pttHeld = null;
+    // getUserMedia may still be pending (first use asks for permission): send once it's recording.
+    var wait = setInterval(function(){ if (!mic.busy) { clearInterval(wait); micStop(true); } }, 30);
+  }
+  function runHotkey(id){
+    if (id === 'stop') { stopAudio(null); }
+    else if (id === 'listen') {
+      if (listen.ws) { listenStop(false); }
+      else if (!listenBot.value) { toast(t('listen_no_bots'), 'error'); }
+      else { toast(t('msg_listen_starting'), 'info'); listenStart(); }
+    }
+  }
+  document.addEventListener('keydown', function(e){
+    if (hotkeyCapture) { hotkeyCaptureKey(e); return; }
+    if (hotkeysBlocked() || MODIFIER_CODES.indexOf(e.code) !== -1) { return; }
+    var b = hotkeyFromEvent(e);
+    var action = HOTKEY_ACTIONS.filter(function(a){ return hotkeySame(hotkeys[a.id], b); })[0];
+    if (!action) { return; }
+    var plain = !b.ctrl && !b.alt && !b.meta;
+    if (plain && hotkeyTyping(e)) { return; } // let people type normally
+    e.preventDefault();
+    if (e.repeat) { return; }
+    if (action.hold) {
+      if (pttHeld || micRecording()) { return; }
+      pttHeld = e.code;
+      micStart();
+      return;
+    }
+    runHotkey(action.id);
+  }, true);
+  document.addEventListener('keyup', function(e){
+    if (pttHeld && e.code === pttHeld) { e.preventDefault(); pttRelease(); }
+  }, true);
+  // Releasing the key outside the page (tab switch, alt-tab) still sends what was said.
+  window.addEventListener('blur', pttRelease);
+  hotkeysLoad();
+  renderHotkeys();
+  hotkeysReady = true;
   audioPlay.addEventListener('click', function(){
     var file = audioFile.files && audioFile.files[0];
     if (!file) { toast(t('err_choose_file'), 'error'); return; }
@@ -3482,13 +3690,14 @@ input.invalid{border-color:var(--red) !important;}
 
   /* ---------- Tabs ---------- */
   var TAB_STORAGE_KEY = 'mgl_active_tab';
-  var TAB_NAMES = ['control', 'messages', 'tokens', 'log', 'settings'];
+  var TAB_NAMES = ['control', 'messages', 'tokens', 'log', 'hotkeys', 'settings'];
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
   var tabPanels = {
     control: $('panel-control'),
     messages: $('panel-messages'),
     tokens: $('panel-tokens'),
     log: $('panel-log'),
+    hotkeys: $('panel-hotkeys'),
     settings: $('panel-settings')
   };
   var tabButtonsByName = {};
