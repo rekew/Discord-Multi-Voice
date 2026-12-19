@@ -617,8 +617,12 @@ async def audio_upload(
     filename: str,
     bot_id: str | None = None,
     volume: float = 1.0,
+    play: bool = True,
 ) -> dict[str, Any]:
-    """Nhận file audio (raw body) rồi phát bằng một bot hoặc toàn bộ bot trong voice."""
+    """Nhận file audio (raw body) rồi phát bằng một bot hoặc toàn bộ bot trong voice.
+
+    ``play=false``: chỉ lưu lại và trả ``file_id`` để phát sau (danh sách phát).
+    """
     suffix = Path(filename).suffix.lower()
     if suffix not in AUDIO_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Định dạng audio không hỗ trợ")
@@ -640,8 +644,42 @@ async def audio_upload(
         target.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="File audio trống")
 
+    if not play:
+        return {"success": True, "file_id": target.name}
     played, targets = await bot_manager.play_audio(bot_id or None, target, volume)
     return _audio_result(played, targets, target)
+
+
+class PlayFilesBody(BaseModel):
+    """Phát lần lượt các file đã tải lên (``file_id`` từ /audio/upload?play=false)."""
+
+    files: list[dict[str, str]] = Field(min_length=1, max_length=100)  # [{"file_id", "name"}]
+    bot_id: str | None = None
+    volume: float = 1.0
+
+
+_UPLOAD_ID = re.compile(r"^upload-\d+-[0-9a-f]{8}\.[a-z0-9]{2,5}$")
+
+
+@router.post("/audio/play-files")
+async def audio_play_files(body: PlayFilesBody) -> dict[str, Any]:
+    """Phát nhiều file lần lượt; thiếu file (đã bị dọn) → 404 kèm danh sách để tải lại."""
+    items: list[tuple[Path, str, str]] = []
+    missing: list[str] = []
+    for entry in body.files:
+        file_id = str(entry.get("file_id") or "")
+        name = str(entry.get("name") or file_id)[:200]
+        path = AUDIO_CACHE_DIR / file_id
+        if not _UPLOAD_ID.match(file_id) or not path.is_file():
+            missing.append(file_id)
+            continue
+        items.append((path, file_id, name))
+    if missing:
+        raise HTTPException(status_code=404, detail={"message": "File không còn trên server", "missing": missing})
+    targets = bot_manager.start_playlist(body.bot_id or None, items, body.volume)
+    if targets == 0:
+        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+    return {"success": True, "total": len(items), "targets": targets}
 
 
 @router.post("/audio/tts")

@@ -532,6 +532,16 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .listen-speaker .tag{font-size:10.5px;color:var(--text-faint);font-weight:600;}
 .listen-speaker .mute{min-height:28px;padding:3px 10px;font-size:12px;}
 .listen-speaker.muted .name{color:var(--text-faint);text-decoration:line-through;}
+.audio-files{display:flex;flex-direction:column;gap:4px;margin:-4px 0 12px;max-height:260px;overflow-y:auto;}
+.audio-file-row{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);min-width:0;}
+.audio-file-row .num{font-size:11.5px;color:var(--text-faint);font-weight:700;min-width:18px;text-align:right;}
+.audio-file-row .name{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.audio-file-row .size{font-size:11.5px;color:var(--text-faint);white-space:nowrap;}
+.audio-file-row .btn{min-height:28px;padding:3px 8px;font-size:12px;}
+.audio-file-row .btn .ico{width:13px;height:13px;}
+.audio-file-row.playing{border-color:var(--accent);background:var(--accent-soft);}
+.audio-file-row.playing .name{color:var(--accent);font-weight:600;}
+.audio-file-row.too-big .name{color:var(--red);text-decoration:line-through;}
 #tts-mic.recording{background:var(--red);border-color:var(--red);color:#fff;}
 .listen-video{display:flex;flex-direction:column;gap:6px;margin-top:14px;}
 .listen-video h3{font-size:13px;margin:0;color:var(--text-muted);font-weight:700;}
@@ -1059,13 +1069,17 @@ input.invalid{border-color:var(--red) !important;}
           </div>
           <div class="control-row">
             <label class="grow"><span data-i18n="lbl_audio_file">Audio file (mp3, wav, ogg, m4a...)</span>
-              <input id="audio-file" type="file" accept=".mp3,.wav,.ogg,.opus,.m4a,.aac,.flac,.webm,.aiff,audio/*">
+              <input id="audio-file" type="file" multiple accept=".mp3,.wav,.ogg,.opus,.m4a,.aac,.flac,.webm,.aiff,audio/*">
             </label>
           </div>
+          <div id="audio-files" class="audio-files hidden"></div>
           <div class="control-row">
             <button id="audio-play" class="btn btn-primary" type="button">
               <span class="spinner hidden" id="audio-spinner"></span>
-              <span class="ico" data-icon="play"></span><span data-i18n="btn_play_file">Play file</span>
+              <span class="ico" data-icon="play"></span><span id="audio-play-label" data-i18n="btn_play_file">Play file</span>
+            </button>
+            <button id="audio-clear" class="btn hidden" type="button">
+              <span class="ico" data-icon="trash"></span><span data-i18n="btn_clear_files">Clear list</span>
             </button>
             <button id="audio-stop" class="btn" type="button">
               <span class="ico" data-icon="stop"></span><span data-i18n="btn_stop_audio">Stop audio</span>
@@ -1604,7 +1618,10 @@ input.invalid{border-color:var(--red) !important;}
       err_mic_denied: 'Microphone access was blocked. Allow it in the browser and try again.', err_mic_nothing: 'Didn’t catch any words — try again.',
       msg_mic_heard: 'Heard: ',
       btn_speak: 'Speak', lbl_audio_file: 'Audio file (mp3, wav, ogg, m4a...)',
-      btn_play_file: 'Play file', btn_stop_audio: 'Stop audio', btn_audio_bot: 'Audio',
+      btn_play_file: 'Play file', btn_play_all: 'Play all ({n})', btn_clear_files: 'Clear list', btn_play_one: 'Play', btn_remove_file: 'Remove',
+      msg_playlist_started: 'Playing {total} files in order on {targets} bot(s).', msg_playlist_now: 'Now playing {i}/{n}',
+      err_files_skipped: '{n} file(s) skipped: over 25 MB or not audio.', msg_uploading: 'Uploading {i}/{n}…',
+      btn_stop_audio: 'Stop audio', btn_audio_bot: 'Audio',
       msg_audio_playing: 'Playing on {n}/{total} bot(s).', msg_audio_stopped: 'Stopped audio on {n} bot(s).',
       err_audio_failed: 'No bot could play the audio. Check the log console.',
       err_enter_tts: 'Enter text to speak.', err_choose_file: 'Choose an audio file.',
@@ -1812,7 +1829,10 @@ input.invalid{border-color:var(--red) !important;}
       err_mic_denied: 'Micro bị chặn. Hãy cho phép trong trình duyệt rồi thử lại.', err_mic_nothing: 'Không nghe được chữ nào — thử lại nhé.',
       msg_mic_heard: 'Đã nghe: ',
       btn_speak: 'Đọc', lbl_audio_file: 'File âm thanh (mp3, wav, ogg, m4a...)',
-      btn_play_file: 'Phát file', btn_stop_audio: 'Dừng phát', btn_audio_bot: 'Âm thanh',
+      btn_play_file: 'Phát file', btn_play_all: 'Phát tất cả ({n})', btn_clear_files: 'Xoá danh sách', btn_play_one: 'Phát', btn_remove_file: 'Bỏ',
+      msg_playlist_started: 'Đang phát lần lượt {total} file trên {targets} bot.', msg_playlist_now: 'Đang phát {i}/{n}',
+      err_files_skipped: 'Bỏ qua {n} file: quá 25 MB hoặc không phải âm thanh.', msg_uploading: 'Đang tải lên {i}/{n}…',
+      btn_stop_audio: 'Dừng phát', btn_audio_bot: 'Âm thanh',
       msg_audio_playing: 'Đang phát trên {n}/{total} bot.', msg_audio_stopped: 'Đã dừng phát trên {n} bot.',
       err_audio_failed: 'Không bot nào phát được. Xem log console.',
       err_enter_tts: 'Nhập nội dung cần đọc.', err_choose_file: 'Chọn file âm thanh.',
@@ -2107,6 +2127,7 @@ input.invalid{border-color:var(--red) !important;}
     renderNonValidGroup();
     renderWebhookStatus();
     if (hotkeysReady) { renderHotkeys(); }
+    if (typeof audioItems !== 'undefined' && audioItems) { renderAudioFiles(); }
   }
   document.addEventListener('click', function(event){
     var btn = event.target.closest('.lang-btn');
@@ -2317,6 +2338,7 @@ input.invalid{border-color:var(--red) !important;}
     renderAudioTargets(bots);
     renderSoundboardTargets(bots);
     renderListenBots(bots);
+    renderPlaylistStatus(summary.playlist);
     renderInboxBots(bots);
     renderDmBots(bots);
     renderVoiceAiBots(bots);
@@ -3665,27 +3687,111 @@ input.invalid{border-color:var(--red) !important;}
   hotkeysLoad();
   renderHotkeys();
   hotkeysReady = true;
-  audioPlay.addEventListener('click', function(){
-    var file = audioFile.files && audioFile.files[0];
-    if (!file) { toast(t('err_choose_file'), 'error'); return; }
-    if (file.size > AUDIO_MAX_BYTES) { toast(t('err_file_too_big'), 'error'); return; }
-    var params = new URLSearchParams({filename: file.name, volume: String(audioVolumeValue())});
-    if (audioTarget.value) { params.set('bot_id', audioTarget.value); }
+  /* Several files: pick any number, play one, or play all in order (server-side queue). */
+  var audioFilesEl = $('audio-files'), audioClear = $('audio-clear'), audioPlayLabel = $('audio-play-label');
+  var AUDIO_EXT = /\.(mp3|wav|ogg|opus|m4a|aac|flac|webm|aiff)$/i;
+  var audioItems = [], audioItemSeq = 0, playlistNow = null;
+  function fmtSize(bytes){
+    return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+  function renderAudioFiles(){
+    audioFilesEl.classList.toggle('hidden', !audioItems.length);
+    audioClear.classList.toggle('hidden', !audioItems.length);
+    audioPlayLabel.textContent = audioItems.length > 1 ? t('btn_play_all').replace('{n}', audioItems.length) : t('btn_play_file');
+    audioFilesEl.innerHTML = audioItems.map(function(item, i){
+      var playing = playlistNow && item.fileId && playlistNow.file_id === item.fileId;
+      return '<div class="audio-file-row' + (playing ? ' playing' : '') + '" data-audio-item="' + item.key + '">'
+        + '<span class="num">' + (playing ? '▶' : (i + 1)) + '</span>'
+        + '<span class="name" title="' + esc(item.file.name) + '">' + esc(item.file.name) + '</span>'
+        + '<span class="size">' + fmtSize(item.file.size) + '</span>'
+        + '<button class="btn" type="button" data-audio-one="' + item.key + '" title="' + esc(t('btn_play_one')) + '"><span class="ico" data-icon="play"></span></button>'
+        + '<button class="btn" type="button" data-audio-remove="' + item.key + '" title="' + esc(t('btn_remove_file')) + '"><span class="ico" data-icon="trash"></span></button>'
+        + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(audioFilesEl.querySelectorAll('[data-icon]'), function(el){
+      el.innerHTML = ICONS[el.getAttribute('data-icon')] || '';
+    });
+  }
+  audioFile.addEventListener('change', function(){
+    var skipped = 0;
+    Array.prototype.forEach.call(audioFile.files || [], function(file){
+      if (file.size > AUDIO_MAX_BYTES || file.size === 0 || !AUDIO_EXT.test(file.name)) { skipped++; return; }
+      audioItems.push({key: String(++audioItemSeq), file: file, fileId: null});
+    });
+    audioItems = audioItems.slice(0, 100);
+    audioFile.value = ''; // so picking more files (or the same again) adds them
+    if (skipped) { toast(t('err_files_skipped').replace('{n}', skipped), 'error'); }
+    renderAudioFiles();
+  });
+  audioFilesEl.addEventListener('click', function(event){
+    var one = event.target.closest('[data-audio-one]'), rm = event.target.closest('[data-audio-remove]');
+    if (rm) {
+      var key = rm.getAttribute('data-audio-remove');
+      audioItems = audioItems.filter(function(item){ return item.key !== key; });
+      renderAudioFiles();
+    } else if (one) {
+      var item = audioItems.filter(function(it){ return it.key === one.getAttribute('data-audio-one'); })[0];
+      if (item) { playAudioItems([item]); }
+    }
+  });
+  audioClear.addEventListener('click', function(){ audioItems = []; renderAudioFiles(); });
+  function uploadAudioItem(item){
+    var params = new URLSearchParams({filename: item.file.name, play: 'false'});
     var headers = {'Content-Type': 'application/octet-stream'};
     if (token) { headers['Authorization'] = 'Bearer ' + token; }
-    setBusy(audioPlay, audioSpinner, true);
-    fetch('/api/audio/upload?' + params.toString(), {method: 'POST', headers: headers, body: file})
+    return fetch('/api/audio/upload?' + params.toString(), {method: 'POST', headers: headers, body: item.file})
       .then(function(res){
-        if (res.status === 401) { doLogout(); return {status: 401, data: null}; }
-        return res.json().then(function(data){ return {status: res.status, data: data}; })
-          .catch(function(){ return {status: res.status, data: null}; });
-      })
-      .catch(function(){ return {status: 0, data: null}; })
-      .then(function(res){
-        setBusy(audioPlay, audioSpinner, false);
-        reportAudioResult(res);
+        if (res.status === 401) { doLogout(); throw new Error(''); }
+        return res.json().then(function(data){
+          if (res.status !== 200 || !data || !data.file_id) { throw new Error(audioErrorText(data)); }
+          item.fileId = data.file_id;
+        });
       });
-  });
+  }
+  function playAudioItems(items, retried){
+    if (!items.length) { toast(t('err_choose_file'), 'error'); return; }
+    setBusy(audioPlay, audioSpinner, true);
+    var todo = items.filter(function(item){ return !item.fileId; });
+    var chain = Promise.resolve();
+    todo.forEach(function(item, i){
+      chain = chain.then(function(){
+        if (todo.length > 1) { audioPlayLabel.textContent = t('msg_uploading').replace('{i}', i + 1).replace('{n}', todo.length); }
+        return uploadAudioItem(item);
+      });
+    });
+    chain.then(function(){
+      return apiWithStatus('/api/audio/play-files', 'POST', {
+        files: items.map(function(item){ return {file_id: item.fileId, name: item.file.name}; }),
+        bot_id: audioTarget.value || null,
+        volume: audioVolumeValue()
+      });
+    }).then(function(res){
+      setBusy(audioPlay, audioSpinner, false);
+      renderAudioFiles();
+      if (res.status === 404 && res.data && res.data.detail && res.data.detail.missing && !retried) {
+        // The server cleaned up old uploads: send those files again once.
+        var missing = res.data.detail.missing;
+        items.forEach(function(item){ if (missing.indexOf(item.fileId) !== -1) { item.fileId = null; } });
+        playAudioItems(items, true);
+        return;
+      }
+      if (res.status === 401) { return; }
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
+      toast(items.length > 1
+        ? t('msg_playlist_started').replace('{total}', res.data.total).replace('{targets}', res.data.targets)
+        : t('msg_audio_playing').replace('{n}', res.data.targets).replace('{total}', res.data.targets), 'success');
+    }).catch(function(err){
+      setBusy(audioPlay, audioSpinner, false);
+      renderAudioFiles();
+      if (err && err.message) { toast(err.message, 'error'); }
+    });
+  }
+  audioPlay.addEventListener('click', function(){ playAudioItems(audioItems.slice()); });
+  function renderPlaylistStatus(playlist){
+    var before = playlistNow && playlistNow.file_id, after = playlist && playlist.file_id;
+    playlistNow = playlist || null;
+    if (before !== after) { renderAudioFiles(); }
+  }
   audioStop.addEventListener('click', function(){ stopAudio(audioTarget.value); });
 
   /* ---------- Tabs ---------- */
