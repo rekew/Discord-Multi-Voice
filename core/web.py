@@ -147,6 +147,38 @@ async def listen_endpoint(websocket: WebSocket) -> None:
             await websocket.close()
 
 
+@router.websocket("/ws/watch")
+async def watch_endpoint(websocket: WebSocket) -> None:
+    """Xem camera / stream (Go Live) của một người qua bot, dạng ảnh JPEG liên tục."""
+    if not await _authenticate(websocket):
+        return
+    try:
+        raw = await asyncio.wait_for(websocket.receive_json(), timeout=AUTH_TIMEOUT_SECONDS)
+    except Exception:
+        with contextlib.suppress(Exception):
+            await websocket.close()
+        return
+    ok = isinstance(raw, dict) and raw.get("type") == "watch"
+    bot_id = raw.get("bot_id") if ok else None
+    kind = raw.get("kind") if ok else None
+    try:
+        user_id = int(raw.get("user_id")) if ok else 0
+    except (TypeError, ValueError):
+        user_id = 0
+    if not isinstance(bot_id, str) or not bot_id or not user_id or kind not in ("camera", "stream"):
+        with contextlib.suppress(Exception):
+            await websocket.send_json({"type": "error", "message": "Thiếu bot_id / user_id / kind"})
+            await websocket.close()
+        return
+    from core.video_watch import watch_video
+
+    try:
+        await watch_video(websocket, bot_id, user_id, kind)
+    finally:
+        with contextlib.suppress(Exception):
+            await websocket.close()
+
+
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     """Xác thực JWT qua message đầu tiên rồi mở luồng realtime."""
@@ -491,6 +523,18 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .listen-speaker .tag{font-size:10.5px;color:var(--text-faint);font-weight:600;}
 .listen-speaker .mute{min-height:28px;padding:3px 10px;font-size:12px;}
 .listen-speaker.muted .name{color:var(--text-faint);text-decoration:line-through;}
+.listen-video{display:flex;flex-direction:column;gap:6px;margin-top:14px;}
+.listen-video h3{font-size:13px;margin:0;color:var(--text-muted);font-weight:700;}
+.listen-video .listen-speaker .btns{display:flex;gap:6px;flex:0 0 auto;}
+.listen-video .listen-speaker .btn{min-height:28px;padding:3px 10px;font-size:12px;}
+.listen-video .live-dot{width:8px;height:8px;border-radius:50%;background:var(--red,#e5484d);flex:0 0 auto;}
+.watch-modal{max-width:min(1100px,100%);padding:14px;}
+.watch-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;min-width:0;}
+.watch-head h3{margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.watch-stage{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;margin-bottom:12px;}
+.watch-stage img{width:100%;height:100%;object-fit:contain;display:block;}
+.watch-stage .watch-msg{position:absolute;inset:auto 0 0 0;padding:10px;text-align:center;color:#ddd;font-size:13px;background:linear-gradient(transparent,rgba(0,0,0,.7));}
+.watch-stage:fullscreen{border-radius:0;aspect-ratio:auto;}
 
 /* ---------- Messages (DM inbox) ---------- */
 .inbox{display:grid;grid-template-columns:230px 320px minmax(0,1fr);gap:16px;height:calc(100vh - 300px);min-height:520px;}
@@ -616,6 +660,20 @@ input.invalid{border-color:var(--red) !important;}
     <div class="modal-actions">
       <button id="confirm-cancel" class="btn" type="button">Cancel</button>
       <button id="confirm-ok" class="btn btn-danger" type="button">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div id="watch-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="watch-title">
+  <div class="modal watch-modal">
+    <div class="watch-head"><h3 id="watch-title"></h3><span id="watch-status" class="badge badge-connecting"></span></div>
+    <div id="watch-stage" class="watch-stage">
+      <img id="watch-img" alt="">
+      <div id="watch-msg" class="watch-msg"></div>
+    </div>
+    <div class="modal-actions">
+      <button id="watch-full" class="btn" type="button" data-i18n="btn_fullscreen">Fullscreen</button>
+      <button id="watch-close" class="btn btn-danger" type="button" data-i18n="btn_close_video">Close</button>
     </div>
   </div>
 </div>
@@ -936,6 +994,10 @@ input.invalid{border-color:var(--red) !important;}
             </label>
           </div>
           <div id="listen-speakers" class="listen-speakers"></div>
+          <div id="listen-video" class="listen-video hidden">
+            <h3 data-i18n="video_title">Live video</h3>
+            <div id="listen-video-list" class="listen-speakers"></div>
+          </div>
         </section>
 
         <section class="panel" id="audio-panel">
@@ -1448,6 +1510,10 @@ input.invalid{border-color:var(--red) !important;}
       lbl_listen_bot: 'Listen through', btn_listen_start: 'Listen', btn_listen_stop: 'Stop listening', lbl_listen_volume: 'Volume',
       listen_connecting: 'Connecting…', listen_live: 'Live', listen_waiting: 'Listening — nobody has spoken yet.', listen_no_bots: 'No bots in voice',
       listen_mute: 'Mute', listen_unmute: 'Unmute', listen_bot_tag: 'bot', listen_ended: 'Listening stopped.',
+      video_title: 'Live video', btn_watch_camera: 'Camera', btn_watch_stream: 'Stream', btn_fullscreen: 'Fullscreen', btn_close_video: 'Close',
+      watch_connecting: 'Connecting…', watch_live: 'Live', watch_waiting: 'Connected — waiting for the picture…',
+      watch_no_picture: 'No picture yet. The video may take a few seconds to start.', watch_ended: 'The video was turned off.',
+      watch_camera_of: 'Camera — ', watch_stream_of: 'Stream — ',
       dm_title: 'Direct message', dm_hint: 'Sends a private message from one bot. The bot must share a server with the person (or they must allow DMs from anyone).',
       lbl_dm_bot: 'Send from', lbl_dm_user: 'User ID', ph_dm_user: 'Discord user ID, e.g. 123456789012345678', btn_dm_send: 'Send DM',
       dm_no_bots: 'No ready bots', err_dm_user: 'User ID must be 17–20 digits.', msg_dm_sent: 'DM sent.',
@@ -1639,6 +1705,10 @@ input.invalid{border-color:var(--red) !important;}
       lbl_listen_bot: 'Nghe qua', btn_listen_start: 'Nghe', btn_listen_stop: 'Dừng nghe', lbl_listen_volume: 'Âm lượng',
       listen_connecting: 'Đang kết nối…', listen_live: 'Trực tiếp', listen_waiting: 'Đang nghe — chưa ai nói.', listen_no_bots: 'Không có bot trong voice',
       listen_mute: 'Tắt tiếng', listen_unmute: 'Bật tiếng', listen_bot_tag: 'bot', listen_ended: 'Đã dừng nghe.',
+      video_title: 'Video trực tiếp', btn_watch_camera: 'Camera', btn_watch_stream: 'Xem stream', btn_fullscreen: 'Toàn màn hình', btn_close_video: 'Đóng',
+      watch_connecting: 'Đang kết nối…', watch_live: 'Trực tiếp', watch_waiting: 'Đã kết nối — đang chờ hình…',
+      watch_no_picture: 'Chưa có hình. Video có thể mất vài giây để bắt đầu.', watch_ended: 'Video đã bị tắt.',
+      watch_camera_of: 'Camera — ', watch_stream_of: 'Stream — ',
       dm_title: 'Tin nhắn riêng', dm_hint: 'Gửi tin nhắn riêng từ một bot. Bot phải chung server với người nhận (hoặc người đó cho phép DM từ mọi người).',
       lbl_dm_bot: 'Gửi từ', lbl_dm_user: 'User ID', ph_dm_user: 'ID người dùng Discord, VD 123456789012345678', btn_dm_send: 'Gửi DM',
       dm_no_bots: 'Không có bot ready', err_dm_user: 'User ID phải gồm 17–20 chữ số.', msg_dm_sent: 'Đã gửi DM.',
@@ -1929,6 +1999,7 @@ input.invalid{border-color:var(--red) !important;}
     closeConfirm(false);
     closeModal(moveModal);
     closeModal(chatModal);
+    if (watch && watch.ws) { watchStop(); }
   });
 
   /* ---------- i18n apply ---------- */
@@ -3361,6 +3432,43 @@ input.invalid{border-color:var(--red) !important;}
     listenBot.value = current;
     if (!listenBot.value && inVoice.length) { listenBot.value = String(inVoice[0].id); }
     if (!listen.ws) { listenBtn.disabled = !inVoice.length; }
+    listen.bots = bots;
+    renderListenVideo();
+  }
+  /* People with camera / Go Live on in the selected bot's channel. Buttons only
+     exist while that video is on, so they vanish as soon as someone turns it off. */
+  var listenVideoEl = $('listen-video'), listenVideoList = $('listen-video-list');
+  var watch = {ws: null, botId: null, userId: null, kind: null, url: null, gotFrame: false};
+  function liveVideoFor(botId){
+    var bots = listen.bots || [];
+    var ours = {};
+    bots.forEach(function(b){ if (b.user && b.user.id) { ours[String(b.user.id)] = true; } });
+    var bot = bots.filter(function(b){ return String(b.id) === String(botId); })[0];
+    return ((bot && bot.live_video) || []).filter(function(v){ return !ours[String(v.user_id)]; });
+  }
+  function renderListenVideo(){
+    var botId = watch.ws ? watch.botId : listenBot.value;
+    var live = liveVideoFor(botId);
+    if (watch.ws) {
+      var still = live.some(function(v){ return v.user_id === watch.userId && (watch.kind === 'stream' ? v.stream : v.camera); });
+      if (!still) { watchStop(); toast(t('watch_ended'), 'info'); }
+    }
+    live = liveVideoFor(listenBot.value);
+    listenVideoEl.classList.toggle('hidden', !live.length);
+    var html = live.map(function(v){
+      var av = v.avatar_url ? '<img class="av" alt="" src="' + esc(v.avatar_url) + '">' : '<span class="av">' + esc(String(v.name || '?').charAt(0).toUpperCase()) + '</span>';
+      var btns = '';
+      if (v.camera) { btns += '<button class="btn btn-sm" type="button" data-watch-user="' + esc(v.user_id) + '" data-watch-kind="camera"><span class="ico" data-icon="cam"></span>' + esc(t('btn_watch_camera')) + '</button>'; }
+      if (v.stream) { btns += '<button class="btn btn-sm" type="button" data-watch-user="' + esc(v.user_id) + '" data-watch-kind="stream"><span class="ico" data-icon="screen"></span>' + esc(t('btn_watch_stream')) + '</button>'; }
+      return '<div class="listen-speaker"><span class="live-dot"></span>' + av + '<span class="name">' + esc(v.name || v.user_id) + '</span><span class="btns">' + btns + '</span></div>';
+    }).join('');
+    if (listenVideoList.getAttribute('data-html') !== html) {
+      listenVideoList.innerHTML = html;
+      listenVideoList.setAttribute('data-html', html);
+      Array.prototype.forEach.call(listenVideoList.querySelectorAll('[data-icon]'), function(el){
+        el.innerHTML = ICONS[el.getAttribute('data-icon')] || '';
+      });
+    }
   }
   function setListenStatus(key, cls){
     if (!key) { listenStatus.classList.add('hidden'); return; }
@@ -3517,6 +3625,84 @@ input.invalid{border-color:var(--red) !important;}
     sp.gain.gain.value = sp.muted ? 0 : 1;
     renderListenSpeakers();
   });
+
+  /* ---------- Watch camera / stream ---------- */
+  var watchModal = $('watch-modal'), watchTitle = $('watch-title'), watchStatus = $('watch-status');
+  var watchImg = $('watch-img'), watchMsg = $('watch-msg'), watchStage = $('watch-stage');
+  function watchSetStatus(key, cls){
+    watchStatus.textContent = t(key);
+    watchStatus.className = 'badge ' + (cls || 'badge-connecting');
+  }
+  function watchStop(){
+    var ws = watch.ws;
+    watch.ws = null;
+    if (ws) {
+      try { ws.send(JSON.stringify({type: 'stop'})); } catch (e) {}
+      try { ws.close(); } catch (e) {}
+    }
+    if (document.fullscreenElement === watchStage && document.exitFullscreen) { document.exitFullscreen().catch(function(){}); }
+    if (watch.url) { URL.revokeObjectURL(watch.url); watch.url = null; }
+    watchImg.removeAttribute('src');
+    closeModal(watchModal);
+  }
+  function watchStart(botId, userId, kind){
+    if (watch.ws) { watchStop(); }
+    var entry = liveVideoFor(botId).filter(function(v){ return v.user_id === userId; })[0] || {};
+    watch.botId = botId; watch.userId = userId; watch.kind = kind; watch.gotFrame = false;
+    watchTitle.textContent = t(kind === 'stream' ? 'watch_stream_of' : 'watch_camera_of') + (entry.name || userId);
+    watchSetStatus('watch_connecting');
+    watchMsg.textContent = t('watch_connecting');
+    watchMsg.classList.remove('hidden');
+    watchModal.classList.remove('hidden');
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var ws = new WebSocket(proto + location.host + '/ws/watch');
+    ws.binaryType = 'blob';
+    watch.ws = ws;
+    ws.onopen = function(){
+      ws.send(JSON.stringify({type: 'auth', token: token}));
+      ws.send(JSON.stringify({type: 'watch', bot_id: botId, user_id: userId, kind: kind}));
+    };
+    ws.onmessage = function(event){
+      if (watch.ws !== ws) { return; }
+      if (typeof event.data !== 'string') {
+        var url = URL.createObjectURL(event.data);
+        var old = watch.url;
+        watch.url = url;
+        watchImg.src = url;
+        if (old) { setTimeout(function(){ URL.revokeObjectURL(old); }, 1000); }
+        if (!watch.gotFrame) { watch.gotFrame = true; watchMsg.classList.add('hidden'); }
+        return;
+      }
+      var msg; try { msg = JSON.parse(event.data); } catch (e) { return; }
+      if (msg.type === 'ready') {
+        watchSetStatus('watch_live', 'badge-voice');
+        if (!watch.gotFrame) { watchMsg.textContent = t('watch_waiting'); }
+      } else if (msg.type === 'waiting') {
+        if (!watch.gotFrame) { watchMsg.textContent = t('watch_no_picture'); }
+      } else if (msg.type === 'ended') {
+        toast(t('watch_ended'), 'info');
+        watchStop();
+      } else if (msg.type === 'error') {
+        toast(msg.message || t('err_request_failed'), 'error');
+        watchStop();
+      }
+    };
+    ws.onclose = function(){ if (watch.ws === ws) { watchStop(); } };
+  }
+  listenVideoList.addEventListener('click', function(event){
+    var btn = event.target.closest('[data-watch-user]');
+    if (!btn) { return; }
+    var uid = btn.getAttribute('data-watch-user'), kind = btn.getAttribute('data-watch-kind');
+    if (watch.ws && watch.userId === uid && watch.kind === kind) { return; } // already open (double click)
+    watchStart(listenBot.value, uid, kind);
+  });
+  listenBot.addEventListener('change', renderListenVideo);
+  $('watch-close').addEventListener('click', watchStop);
+  $('watch-full').addEventListener('click', function(){
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function(){}); }
+    else if (watchStage.requestFullscreen) { watchStage.requestFullscreen().catch(function(){}); }
+  });
+  watchModal.addEventListener('click', function(event){ if (event.target === watchModal) { watchStop(); } });
 
   /* ---------- Messages (DM inbox) ---------- */
   var inboxBotsEl = $('inbox-bots'), inboxConvosEl = $('inbox-convos'), inboxMessagesEl = $('inbox-messages');

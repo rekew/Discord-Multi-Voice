@@ -20,7 +20,7 @@ from core.engine import bot_manager
 from core.logger import app_logger, log_handler
 from core.notify import notify_new_url
 from core.tunnel import tunnel_manager
-from core.web import dashboard_route, listen_endpoint, websocket_endpoint
+from core.web import dashboard_route, listen_endpoint, watch_endpoint, websocket_endpoint
 
 BANNER = """
  ███╗   ███╗ ██████╗ ██╗
@@ -75,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.add_api_websocket_route("/ws", websocket_endpoint)
     app.add_api_websocket_route("/ws/listen", listen_endpoint)
+    app.add_api_websocket_route("/ws/watch", watch_endpoint)
     app.add_api_route(
         "/", dashboard_route, methods=["GET"], response_class=HTMLResponse
     )
