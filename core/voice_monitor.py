@@ -40,16 +40,16 @@ BATCH_DELAY = 0.02  # gather frames for up to 20 ms before sending one message
 async def stream_bot_audio(websocket: WebSocket, bot_id: str) -> None:
     bot = bot_manager._find_bot(bot_id)
     if bot is None or not bot.is_ready():
-        await websocket.send_json({"type": "error", "message": "Bot không tồn tại hoặc chưa ready"})
+        await websocket.send_json({"type": "error", "message": "Bot not found or not ready"})
         return
     if not bot.is_in_voice:
-        await websocket.send_json({"type": "error", "message": "Bot chưa ở trong voice channel"})
+        await websocket.send_json({"type": "error", "message": "Bot is not in a voice channel"})
         return
     try:
         receiver = await receiver_hub.acquire(bot)
     except Exception as exc:
         reason = str(exc) or type(exc).__name__
-        app_logger.warning("Không nghe trực tiếp được qua %s: %s", bot.user, reason)
+        app_logger.warning("Live listening through %s failed: %s", bot.user, reason)
         await websocket.send_json({"type": "error", "message": reason})
         return
 
@@ -79,7 +79,7 @@ async def stream_bot_audio(websocket: WebSocket, bot_id: str) -> None:
 
     receiver_hub.add_sink(bot.bot_id, sink)
     channel = getattr(receiver.vc, "channel", None)
-    app_logger.info("Bắt đầu nghe trực tiếp qua %s @ %s", bot.user, channel)
+    app_logger.info("Live listening started through %s @ %s", bot.user, channel)
     await websocket.send_json({"type": "ready", "bot_id": bot.bot_id, "channel": getattr(channel, "name", None)})
 
     known: set[int] = set()
@@ -117,7 +117,7 @@ async def stream_bot_audio(websocket: WebSocket, bot_id: str) -> None:
             await writer_task
         # The receiver may have been re-attached meanwhile; remove from the current one.
         receiver_hub.remove_sink(bot.bot_id, sink)
-        app_logger.info("Dừng nghe trực tiếp qua %s", bot.user)
+        app_logger.info("Live listening stopped through %s", bot.user)
 
 
 def _speaker_info(bot: Any, user_id: int) -> dict[str, Any]:

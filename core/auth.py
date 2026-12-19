@@ -1,4 +1,4 @@
-"""Tạo và kiểm tra JWT cho dashboard."""
+"""Create and verify dashboard JWTs."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from fastapi.responses import JSONResponse
 from config import config
 from core.logger import app_logger
 
-# Các path được phép truy cập không cần token
+# Paths that can be accessed without a token
 PUBLIC_PATHS: frozenset[str] = frozenset({"/", "/api/login", "/favicon.ico"})
 
 
 def create_token(subject: str = "dashboard") -> str:
-    """Tạo JWT mới với thời hạn lấy từ cấu hình."""
+    """Create a new JWT with the configured lifetime."""
     issued_at = datetime.now(timezone.utc)
     expires_at = issued_at + timedelta(hours=config.jwt_expire_hours)
     payload: dict[str, Any] = {
@@ -26,12 +26,12 @@ def create_token(subject: str = "dashboard") -> str:
         "exp": expires_at,
     }
     token = jwt.encode(payload, config.jwt_secret, algorithm=config.jwt_algorithm)
-    app_logger.debug("Đã tạo token cho %s (hết hạn sau %sh)", subject, config.jwt_expire_hours)
+    app_logger.debug("Created token for %s (expires in %sh)", subject, config.jwt_expire_hours)
     return token
 
 
 def verify_token(token: str) -> dict[str, Any] | None:
-    """Giải mã token; trả payload hoặc None nếu token không hợp lệ."""
+    """Decode a token; returns the payload, or None if the token is invalid."""
     try:
         payload: dict[str, Any] = jwt.decode(
             token,
@@ -40,14 +40,14 @@ def verify_token(token: str) -> dict[str, Any] | None:
         )
         return payload
     except jwt.PyJWTError as exc:
-        app_logger.warning("Token không hợp lệ: %s", exc)
+        app_logger.warning("Invalid token: %s", exc)
         return None
 
 
 async def auth_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Chặn request không có JWT hợp lệ (trừ các path công khai)."""
+    """Reject requests without a valid JWT (except public paths)."""
     path = request.url.path
     if request.method == "OPTIONS" or path in PUBLIC_PATHS:
         return await call_next(request)

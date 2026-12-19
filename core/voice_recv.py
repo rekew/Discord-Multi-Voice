@@ -1,11 +1,11 @@
-"""Nhận âm thanh từ voice channel (discord.py-self không hỗ trợ sẵn).
+"""Receive audio from a voice channel (discord.py-self has no built-in support).
 
-Luồng xử lý mỗi gói UDP:
-RTP header → giải mã transport (aead_xchacha20_poly1305_rtpsize) →
-giải mã E2EE DAVE theo user → Opus decode → PCM 48 kHz stereo.
+Processing per UDP packet:
+RTP header -> transport decrypt (aead_xchacha20_poly1305_rtpsize) ->
+DAVE E2EE decrypt per user -> Opus decode -> 48 kHz stereo PCM.
 
-PCM được gom theo từng người nói; khi người đó im lặng ``silence_seconds``
-thì cả đoạn được gửi cho callback dưới dạng một "câu nói" (utterance).
+PCM is grouped per speaker; once that person is silent for ``silence_seconds``
+the whole segment is sent to the callback as one "utterance".
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import discord.opus
 
 from core.logger import app_logger
 
-try:  # Python 3.13+ dùng audioop-lts
+try:  # Python 3.13+ uses audioop-lts
     import audioop
 except ImportError:  # pragma: no cover
     import audioop_lts as audioop  # type: ignore
@@ -50,14 +50,14 @@ RTP_PAYLOAD_OPUS = 120
 VOICE_OP_SPEAKING = 5
 VOICE_OP_CLIENT_DISCONNECT = 13
 
-# Utterance gửi cho callback: (user_id, wav 16 kHz mono, độ dài giây).
+# Utterance sent to the callback: (user_id, 16 kHz mono wav, length in seconds).
 UtteranceCallback = Callable[[int, bytes, float], Awaitable[None]]
-# Frame PCM 20 ms (48 kHz stereo s16) ngay khi giải mã — gọi trên thread đọc socket.
+# 20 ms PCM frame (48 kHz stereo s16) right after decode - called on the socket-reading thread.
 FrameSink = Callable[[int, bytes], None]
 
 
 def pcm_to_wav(pcm: bytes, rate: int = 16000) -> bytes:
-    """PCM 48 kHz stereo s16 → WAV mono ``rate`` (nhỏ hơn khi gửi cho AI)."""
+    """PCM 48 kHz stereo s16 -> mono WAV at ``rate`` (smaller when sent to the AI)."""
     mono = audioop.tomono(pcm, SAMPLE_WIDTH, 0.5, 0.5)
     if rate != SAMPLE_RATE:
         mono, _ = audioop.ratecv(mono, SAMPLE_WIDTH, 1, SAMPLE_RATE, rate, None)
@@ -80,11 +80,11 @@ class _Speaker:
 
 
 class VoiceReceiver:
-    """Gắn vào một ``VoiceClient`` đã kết nối, giải mã voice của từng người.
+    """Attach to a connected ``VoiceClient`` and decode each person's voice.
 
-    Hai kiểu tiêu thụ (có thể cùng lúc):
-    * ``on_utterance``: gom câu nói (Voice AI); người trong ``ignore_user_ids`` bị bỏ.
-    * ``frame_sinks``: nhận mọi frame 20 ms của mọi người (nghe trực tiếp).
+        Two kinds of consumer (can run at once):
+        * ``on_utterance``: group utterances (Voice AI); people in ``ignore_user_ids`` are skipped.
+        * ``frame_sinks``: receive every 20 ms frame of everyone (live listening).
     """
 
     def __init__(
@@ -124,15 +124,15 @@ class VoiceReceiver:
         }
 
     # ------------------------------------------------------------------
-    # Vòng đời
+    # Lifecycle
     # ------------------------------------------------------------------
     def start(self) -> None:
         if not discord.opus.is_loaded():
             discord.opus._load_default()
         if not discord.opus.is_loaded():
-            raise RuntimeError("Không tải được thư viện Opus (cần để giải mã voice)")
+            raise RuntimeError("Could not load the Opus library (needed to decode voice)")
         if nacl is None:
-            raise RuntimeError("Thiếu PyNaCl (cần để giải mã voice)")
+            raise RuntimeError("PyNaCl is missing (needed to decode voice)")
 
         conn = self.vc._connection
         self._prev_hook = conn.hook
@@ -143,7 +143,7 @@ class VoiceReceiver:
         self._refresh_candidates()
         conn.add_socket_listener(self._on_packet)
         self._task = self._loop.create_task(self._flush_loop())
-        app_logger.info("Bắt đầu nghe voice: %s @ %s", self.vc.user, self.vc.channel)
+        app_logger.info("Started listening to voice: %s @ %s", self.vc.user, self.vc.channel)
 
     def stop(self) -> None:
         conn = self.vc._connection
@@ -155,13 +155,13 @@ class VoiceReceiver:
             if self._prev_hook:
                 ws._hook = self._prev_hook
             else:
-                ws.__dict__.pop("_hook", None)  # về lại method mặc định của class
+                ws.__dict__.pop("_hook", None)  # restore the class's default method
         if self._task:
             self._task.cancel()
             self._task = None
         with self._lock:
             self._speakers.clear()
-        app_logger.info("Dừng nghe voice: %s (%s)", self.vc.user, self.stats)
+        app_logger.info("Stopped listening to voice: %s (%s)", self.vc.user, self.stats)
 
     @property
     def running(self) -> bool:
@@ -189,7 +189,7 @@ class VoiceReceiver:
             await self._prev_hook(ws, msg)
 
     # ------------------------------------------------------------------
-    # UDP (chạy trên thread đọc socket của discord.py)
+    # UDP (runs on discord.py's socket-reading thread)
     # ------------------------------------------------------------------
     def _warn_once(self, key: str, message: str, *args: Any) -> None:
         if key not in self._warned:
@@ -200,7 +200,7 @@ class VoiceReceiver:
         if len(data) < 16 or data[0] >> 6 != 2:
             return
         if (data[1] & 0x7F) != RTP_PAYLOAD_OPUS:
-            return  # RTCP / gói khác
+            return  # RTCP / other packet
         self.stats["packets"] += 1
 
         seq, _timestamp, ssrc = struct.unpack_from(">HII", data, 2)
@@ -215,14 +215,14 @@ class VoiceReceiver:
             payload = self._decrypt_transport(data)
         except Exception as exc:
             self.stats["dropped"] += 1
-            self._warn_once("transport", "Giải mã gói voice thất bại: %s", exc)
+            self._warn_once("transport", "Decrypting a voice packet failed: %s", exc)
             return
         if payload is None:
             return
 
         if user_id is None:
-            # Chưa nhận SPEAKING cho SSRC này (người nói từ trước khi bot
-            # bắt đầu nghe): đoán user bằng cách thử giải mã DAVE.
+            # No SPEAKING received for this SSRC yet (someone talking before the bot
+            # started listening): guess the user by trying to DAVE-decrypt.
             if time.monotonic() < self._identify_after.get(ssrc, 0.0):
                 self.stats["unknown_ssrc"] += 1
                 return
@@ -249,8 +249,8 @@ class VoiceReceiver:
             if speaker.last_seq is not None:
                 diff = (seq - speaker.last_seq) & 0xFFFF
                 if diff == 0 or diff > 0x8000:
-                    return  # trùng hoặc đến muộn
-                # Bù gói mất (tối đa 5 frame) bằng packet loss concealment.
+                    return  # duplicate or arrived late
+                # Conceal lost packets (up to 5 frames) with packet loss concealment.
                 for _ in range(min(diff - 1, 5)):
                     frames.append(speaker.decoder.decode(None, fec=False))
             speaker.last_seq = seq
@@ -258,7 +258,7 @@ class VoiceReceiver:
                 frames.append(speaker.decoder.decode(opus, fec=False))
             except Exception as exc:
                 self.stats["opus_errors"] += 1
-                self._warn_once("opus", "Opus decode lỗi: %s", exc)
+                self._warn_once("opus", "Opus decode error: %s", exc)
                 return
             now = time.monotonic()
             if collect:
@@ -273,12 +273,12 @@ class VoiceReceiver:
                 try:
                     sink(user_id, frame)
                 except Exception as exc:
-                    self._warn_once("sink", "Lỗi frame sink: %s", exc)
+                    self._warn_once("sink", "Frame sink error: %s", exc)
 
     def _decrypt_transport(self, data: bytes) -> bytes | None:
         mode = self.vc._connection.mode
         if mode != "aead_xchacha20_poly1305_rtpsize":
-            self._warn_once("mode", "Chế độ mã hoá voice %s chưa hỗ trợ nhận", mode)
+            self._warn_once("mode", "Voice encryption mode %s is not supported for receiving", mode)
             return None
         cc = data[0] & 0x0F
         has_ext = bool(data[0] & 0x10)
@@ -292,7 +292,7 @@ class VoiceReceiver:
         return plain
 
     def _identify(self, ssrc: int, payload: bytes) -> tuple[int, bytes | None] | None:
-        """Tìm user của SSRC lạ: thử giải mã DAVE với từng người trong channel."""
+        """Find the user of an unknown SSRC: try DAVE-decrypting with each person in the channel."""
         with self._lock:
             mapped = set(self._ssrc_users.values())
         candidates = [uid for uid in self._candidates if uid not in mapped]
@@ -321,7 +321,7 @@ class VoiceReceiver:
             if ssrc not in self._unknown_ssrcs:
                 self._unknown_ssrcs.add(ssrc)
                 app_logger.info(
-                    "Chưa xác định được người nói của SSRC %s (%d ứng viên)",
+                    "Could not identify the speaker of SSRC %s (%d candidates)",
                     ssrc, len(candidates),
                 )
             return None
@@ -329,15 +329,15 @@ class VoiceReceiver:
             self._ssrc_users[ssrc] = user_id
         self._identify_after.pop(ssrc, None)
         self.stats["identified"] += 1
-        app_logger.info("Nhận diện người nói: SSRC %s → user %s", ssrc, user_id)
+        app_logger.info("Identified speaker: SSRC %s -> user %s", ssrc, user_id)
         return user_id, opus
 
     def _refresh_candidates(self) -> None:
         channel = getattr(self.vc, "channel", None)
         members = getattr(channel, "members", None) or []
         me = getattr(getattr(self.vc, "user", None), "id", None)
-        # Mọi người trong kênh (kể cả bot khác của mình, để nghe trực tiếp được);
-        # Voice AI tự bỏ qua người trong ignore_user_ids khi gom câu.
+        # Everyone in the channel (including our own other bots, so live listening works);
+        # Voice AI skips people in ignore_user_ids when grouping utterances.
         self._candidates = [m.id for m in members if m.id != me]
 
     def _decrypt_dave(self, user_id: int, payload: bytes) -> bytes | None:
@@ -346,7 +346,7 @@ class VoiceReceiver:
         if not conn.dave_protocol_version or session is None or davey is None:
             return payload
         if payload[-2:] != DAVE_MAGIC:
-            return payload  # passthrough (silence / chưa mã hoá)
+            return payload  # passthrough (silence / not encrypted)
         if not session.ready:
             self.stats["dave_errors"] += 1
             return None
@@ -354,11 +354,11 @@ class VoiceReceiver:
             return session.decrypt(user_id, davey.MediaType.audio, payload)
         except Exception as exc:
             self.stats["dave_errors"] += 1
-            self._warn_once("dave", "Giải mã E2EE (DAVE) thất bại: %s", exc)
+            self._warn_once("dave", "E2EE (DAVE) decrypt failed: %s", exc)
             return None
 
     # ------------------------------------------------------------------
-    # Gom câu nói
+    # Group utterances
     # ------------------------------------------------------------------
     async def _flush_loop(self) -> None:
         ticks = 0
@@ -396,4 +396,4 @@ class VoiceReceiver:
         try:
             await handler(user_id, wav, seconds)
         except Exception:
-            app_logger.exception("Lỗi xử lý câu nói của %s", user_id)
+            app_logger.exception("Error handling utterance from %s", user_id)

@@ -1,13 +1,13 @@
-"""Voice AI: bot nghe voice → AI trả lời theo hướng dẫn → đọc câu trả lời.
+"""Voice AI: the bot listens in voice -> AI answers per instructions -> reads the answer aloud.
 
 Hai provider:
 
-* ``groq`` (mặc định, nhanh): Whisper chuyển giọng nói → văn bản, rồi LLM
-  (Llama/Qwen...) trả lời. Thường ~1 s cho cả hai bước.
-* ``gemini``: gửi thẳng audio cho Gemini, nhận JSON ``{"transcript", "reply"}``.
+* ``groq`` (default, fast): Whisper turns speech -> text, then an LLM
+    (Llama/Qwen...) answers. Usually ~1 s for both steps.
+* ``gemini``: send audio straight to Gemini, get JSON ``{"transcript", "reply"}``.
 
-Câu trả lời được đọc bằng edge-tts (giọng neural miễn phí) hoặc TTS hệ điều
-hành. Cấu hình lưu trong ``voice_ai.json``.
+The answer is read aloud with edge-tts (free neural voices) or the OS TTS.
+Config is stored in ``voice_ai.json``.
 """
 
 from __future__ import annotations
@@ -49,12 +49,12 @@ CLIPS_DIR = _DATA_DIR / "voice_clips"
 GROQ_URL = "https://api.groq.com/openai/v1"
 GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
 GROQ_FALLBACK_MODEL = "qwen/qwen3.8-27b"
-# Thứ tự ưu tiên khi model cấu hình không còn trên Groq (tự dò qua /models).
+# Preference order when the configured model is no longer on Groq (auto-detected via /models).
 GROQ_PREFERRED = ("openai/gpt-oss-120b", "qwen/", "openai/gpt-oss-20b", "llama", "moonshotai/", "meta-llama/llama-4")
 GROQ_NON_CHAT = ("whisper", "guard", "orpheus", "playai", "tts", "allam", "compound")
 GROQ_STT_MODEL = "whisper-large-v3-turbo"
-# Whisper local: "small" ~0.3 s/câu trên Mac M-series (CPU Windows ~0.5–1.5 s);
-# "large-v3-turbo" chính xác hơn nhưng chậm hơn nhiều trên CPU.
+# Local Whisper: "small" ~0.3 s/utterance on Apple M-series (CPU Windows ~0.5-1.5 s);
+# "large-v3-turbo" is more accurate but much slower on CPU.
 LOCAL_STT_MODEL = "small"
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -65,27 +65,25 @@ REQUEST_TIMEOUT = 20.0
 HISTORY_TURNS = 10
 EVENTS_KEPT = 30
 MAX_CLIPS_KEPT = 50
-PENDING_MAX_AGE = 8.0  # câu nói chờ lâu hơn thế này thì bỏ (đã cũ)
+PENDING_MAX_AGE = 8.0  # drop an utterance waiting longer than this (stale)
 SKIP_TOKEN = "<skip>"
-# edge-tts thường ~1.5 s; chậm hơn thế này thì chuyển sang TTS hệ thống.
+# edge-tts is usually ~1.5 s; slower than this falls back to the system TTS.
 EDGE_TIMEOUT = 4.0
 
 PIPER_DIR = _DATA_DIR / "piper_voices"
-# Giọng Piper (offline, ~0.2 s) mặc định theo ngôn ngữ; tự tải lần đầu (~60 MB).
+# Default Piper voice per language (offline, ~0.2 s); downloaded on first use (~60 MB).
 PIPER_VOICES = {
     "ru": "ru_RU-irina-medium",
     "en": "en_US-amy-medium",
-    "vi": "vi_VN-vais1000-medium",
 }
 
-# Giọng edge-tts mặc định theo ngôn ngữ.
+# Default edge-tts voice per language.
 EDGE_VOICES = {
     "ru": "ru-RU-SvetlanaNeural",
     "en": "en-US-JennyNeural",
-    "vi": "vi-VN-HoaiMyNeural",
 }
 
-# Whisper hay "ảo giác" ra các câu này khi gặp tiếng ồn / im lặng.
+# Whisper tends to "hallucinate" these phrases on noise / silence.
 WHISPER_HALLUCINATIONS = (
     "продолжение следует",
     "субтитры",
@@ -135,16 +133,16 @@ class VoiceAIConfig:
     groq_api_key: str = ""
     groq_model: str = GROQ_DEFAULT_MODEL
     stt_model: str = GROQ_STT_MODEL
-    stt_engine: str = "local"  # "local" (mlx-whisper, miễn phí, không giới hạn) | "groq"
+    stt_engine: str = "local"  # "local" (mlx-whisper, free, unlimited) | "groq"
     local_stt_model: str = LOCAL_STT_MODEL
     api_key: str = ""  # Gemini
     model: str = GEMINI_DEFAULT_MODEL  # Gemini
     instructions: str = "You are a friendly, witty member of this voice chat."
-    wake_words: str = ""  # "даш" — chỉ trả lời khi câu có từ này (trống = luôn)
-    # Sau khi bot trả lời ai đó, người đó được nói tiếp không cần gọi tên trong N giây.
+    wake_words: str = ""  # e.g. "dash" - only answer when the sentence contains it (empty = always)
+    # After the bot answers someone, that person may keep talking without naming it for N seconds.
     followup_seconds: float = 20.0
-    allowed_user_ids: list[str] = field(default_factory=list)  # trống = mọi người
-    auto_reply: bool = True  # False = chỉ nghe/ghi lại (chế độ test)
+    allowed_user_ids: list[str] = field(default_factory=list)  # empty = everyone
+    auto_reply: bool = True  # False = only listen/record (test mode)
     save_clips: bool = False
     tts_engine: str = "piper"  # "piper" | "edge" | "system"
     tts_language: str = "auto"
@@ -160,7 +158,7 @@ class VoiceAIConfig:
         except FileNotFoundError:
             data = {}
         except Exception as exc:
-            app_logger.warning("Không đọc được %s: %s", CONFIG_FILE.name, exc)
+            app_logger.warning("Could not read %s: %s", CONFIG_FILE.name, exc)
             data = {}
         for key, value in data.items():
             if hasattr(cfg, key):
@@ -201,12 +199,12 @@ class AIError(RuntimeError):
 
 def error_text(exc: BaseException) -> str:
     if isinstance(exc, asyncio.TimeoutError):
-        return f"AI không trả lời trong {REQUEST_TIMEOUT:.0f}s (timeout)"
+        return f"The AI did not answer within {REQUEST_TIMEOUT:.0f}s (timeout)"
     return str(exc) or type(exc).__name__
 
 
 # ----------------------------------------------------------------------
-# HTTP: một session dùng chung (giữ kết nối, khỏi bắt tay TLS mỗi lần)
+# HTTP: one shared session (keeps connections alive, no TLS handshake each time)
 # ----------------------------------------------------------------------
 _session: aiohttp.ClientSession | None = None
 
@@ -240,7 +238,7 @@ async def _check(resp: aiohttp.ClientResponse, service: str, model: str) -> Any:
 
 
 async def _with_fallback(primary: str, fallback: str, call: Any) -> tuple[Any, str]:
-    """Gọi ``call(model)``; quá tải/timeout/model hỏng thì thử ``fallback``."""
+    """Call ``call(model)``; on overload/timeout/broken model, try ``fallback``."""
     models = [primary] + ([fallback] if fallback and fallback != primary else [])
     last: BaseException | None = None
     for model in models:
@@ -252,7 +250,7 @@ async def _with_fallback(primary: str, fallback: str, call: Any) -> tuple[Any, s
             if not exc.retryable:
                 raise
             last = exc
-        app_logger.warning("Model %s lỗi (%s), thử model khác...", model, error_text(last))
+        app_logger.warning("Model %s failed (%s), trying another model...", model, error_text(last))
     assert last is not None
     raise last
 
@@ -261,7 +259,7 @@ async def _with_fallback(primary: str, fallback: str, call: Any) -> tuple[Any, s
 # Groq: Whisper + chat
 # ----------------------------------------------------------------------
 async def groq_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> str:
-    """Whisper trên Groq; bỏ đoạn Whisper cho là không có giọng nói."""
+    """Whisper on Groq; drops segments Whisper thinks have no speech."""
     form = aiohttp.FormData()
     form.add_field("file", wav, filename="speech.wav", content_type="audio/wav")
     form.add_field("model", cfg.stt_model.strip() or GROQ_STT_MODEL)
@@ -279,7 +277,7 @@ async def groq_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> s
 
 
 def _clean_transcript(data: dict[str, Any]) -> str:
-    """Bỏ đoạn Whisper cho là không có giọng nói và các câu "ảo giác" quen thuộc."""
+    """Drop segments Whisper thinks have no speech, plus the usual "hallucinated" phrases."""
     segments = data.get("segments")
     if segments:
         kept = [
@@ -295,20 +293,20 @@ def _clean_transcript(data: dict[str, Any]) -> str:
     if any(phrase in lowered for phrase in WHISPER_HALLUCINATIONS) or not re.search(r"\w", text):
         text = ""
     if not text and re.search(r"\w", raw or ""):
-        app_logger.info("Whisper bỏ qua (nghi tiếng ồn / không chắc): %s", raw[:120])
+        app_logger.info("Whisper skipped (suspected noise / low confidence): %s", raw[:120])
     return text
 
 
 # ----------------------------------------------------------------------
-# Whisper chạy trên máy: không tốn request Groq
+# Local Whisper: doesn't use Groq requests
 #   * Mac Apple Silicon: mlx-whisper (GPU Metal)
-#   * Windows / Linux / Mac Intel: faster-whisper (CUDA nếu có, không thì CPU int8)
+#   * Windows / Linux / Intel Mac: faster-whisper (CUDA if available, else CPU int8)
 # ----------------------------------------------------------------------
 _local_stt_lock = asyncio.Lock()
-_local_stt_failed: str | None = None  # lý do không dùng được (để chỉ log một lần)
+_local_stt_failed: str | None = None  # reason it's unusable (so we log it only once)
 _fw_models: dict[str, Any] = {}
-_fw_cuda_broken = False  # CUDA treo/lỗi lúc chạy → chỉ dùng CPU từ đó
-# Thời gian tối đa cho một câu (lần đầu cần tải/nạp model nên cho lâu hơn).
+_fw_cuda_broken = False  # CUDA hung/failed at runtime -> use CPU from then on
+# Max time for one utterance (longer on first run, which downloads/loads the model).
 LOCAL_STT_TIMEOUT = 10.0
 LOCAL_STT_FIRST_TIMEOUT = 300.0
 _local_loaded: set[str] = set()
@@ -322,7 +320,7 @@ MLX_REPOS = {
 
 
 def _local_size(cfg: VoiceAIConfig) -> str:
-    """Tên model chung ("small" / "large-v3-turbo"); nhận cả tên repo mlx cũ."""
+    """Generic model name ("small" / "large-v3-turbo"); also accepts old mlx repo names."""
     name = (cfg.local_stt_model or "").strip().lower()
     for size in reversed(LOCAL_STT_SIZES):
         if size in name:
@@ -374,20 +372,20 @@ def _fw_model(size: str) -> Any:
     if cuda:
         try:
             model = WhisperModel(size, device="cuda", compute_type="float16")
-            # Nạp được model chưa chắc chạy được (thiếu cuBLAS/cuDNN chỉ lỗi khi
-            # chạy thật): thử ngay một đoạn im lặng.
+            # Loading a model doesn't guarantee it runs (missing cuBLAS/cuDNN only
+            # errors at runtime): try a short silent clip right away.
             import numpy as np
 
             segments, _ = model.transcribe(np.zeros(16000, dtype=np.float32), beam_size=1, language="en")
             list(segments)
-            app_logger.info("Whisper local %s chạy trên GPU (CUDA).", size)
-        except Exception as exc:  # thiếu cuBLAS/cuDNN... → CPU
-            app_logger.warning("Không dùng được CUDA cho Whisper (%s), chạy CPU.", error_text(exc))
+            app_logger.info("Local Whisper %s running on GPU (CUDA).", size)
+        except Exception as exc:  # missing cuBLAS/cuDNN... -> CPU
+            app_logger.warning("Could not use CUDA for Whisper (%s), running on CPU.", error_text(exc))
             model = None
     if model is None:
         threads = max(1, min(8, (os.cpu_count() or 4)))
         model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads)
-        app_logger.info("Whisper local %s chạy trên CPU (%d luồng).", size, threads)
+        app_logger.info("Local Whisper %s running on CPU (%d threads).", size, threads)
     _fw_models[key] = model
     return model
 
@@ -416,48 +414,48 @@ async def local_transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> 
     run = _mlx_transcribe if USE_MLX else _fw_transcribe
     first = size not in _local_loaded
     if first:
-        app_logger.info("Đang nạp Whisper local %s (%s; lần đầu sẽ tải model)...", size, local_stt_backend())
+        app_logger.info("Loading local Whisper %s (%s; downloads the model on first run)...", size, local_stt_backend())
     timeout = LOCAL_STT_FIRST_TIMEOUT if first else LOCAL_STT_TIMEOUT
-    async with _local_stt_lock:  # một model, một lượt
+    async with _local_stt_lock:  # one model, one turn at a time
         started = time.monotonic()
         try:
             data = await asyncio.wait_for(
                 asyncio.to_thread(run, size, wav, cfg.stt_language, prompt[:200]), timeout
             )
         except asyncio.TimeoutError:
-            # Thread treo (thường do driver GPU) không dừng được: bỏ model đó, lần
-            # sau dùng CPU; câu này để Groq xử lý.
+            # The thread hung (usually a GPU driver) and can't be stopped: drop that model,
+            # use CPU next time; let Groq handle this utterance.
             if not USE_MLX and not _fw_cuda_broken:
                 _fw_cuda_broken = True
-                app_logger.warning("Whisper local treo quá %.0fs — chuyển sang CPU.", timeout)
+                app_logger.warning("Local Whisper hung for over %.0fs - switching to CPU.", timeout)
             _local_loaded.discard(size)
             raise
     if first:
         _local_loaded.add(size)
-        app_logger.info("Whisper local %s sẵn sàng (%.1fs).", size, time.monotonic() - started)
+        app_logger.info("Local Whisper %s ready (%.1fs).", size, time.monotonic() - started)
     return _clean_transcript(data)
 
 
 async def transcribe(cfg: VoiceAIConfig, wav: bytes, prompt: str = "") -> tuple[str, str]:
-    """Chuyển giọng nói → văn bản; trả ``(text, engine)``. Local lỗi thì dùng Groq."""
+    """Turn speech -> text; returns ``(text, engine)``. Falls back to Groq if local fails."""
     global _local_stt_failed
     if cfg.stt_engine == "local" and _local_stt_failed is None:
         try:
             return await local_transcribe(cfg, wav, prompt), "local"
         except ImportError as exc:
-            _local_stt_failed = f"{local_stt_backend()} chưa cài ({exc})"
-            app_logger.warning("Whisper local không dùng được: %s — dùng Groq.", _local_stt_failed)
+            _local_stt_failed = f"{local_stt_backend()} not installed ({exc})"
+            app_logger.warning("Local Whisper unavailable: %s - using Groq.", _local_stt_failed)
         except asyncio.TimeoutError:
-            app_logger.warning("Whisper local quá chậm, câu này dùng Groq.")
+            app_logger.warning("Local Whisper too slow, using Groq for this utterance.")
         except Exception as exc:
-            app_logger.warning("Whisper local lỗi (%s), lần này dùng Groq.", error_text(exc))
+            app_logger.warning("Local Whisper error (%s), using Groq this time.", error_text(exc))
     if not cfg.groq_api_key:
-        raise AIError("Cần Groq API key (Whisper local không dùng được)")
+        raise AIError("A Groq API key is required (local Whisper is unavailable)")
     return await groq_transcribe(cfg, wav, prompt), "groq"
 
 
 async def groq_pick_model(cfg: VoiceAIConfig, exclude: set[str]) -> str | None:
-    """Chọn một model chat đang có trên Groq theo ``GROQ_PREFERRED``."""
+    """Pick an available Groq chat model per ``GROQ_PREFERRED``."""
     headers = {"Authorization": f"Bearer {cfg.groq_api_key}"}
     async with _http().get(f"{GROQ_URL}/models", headers=headers) as resp:
         data = await _check(resp, "Groq", "models")
@@ -485,7 +483,7 @@ def _identity(name: str | None) -> str:
 async def groq_chat(
     cfg: VoiceAIConfig, messages: list[dict[str, str]], my_name: str | None = None
 ) -> tuple[str, str]:
-    """Chat completion trên Groq; trả ``(reply, model)`` (reply rỗng = không trả lời)."""
+    """Chat completion on Groq; returns ``(reply, model)`` (empty reply = no answer)."""
     system = GROQ_RULES + _identity(my_name)
     if cfg.instructions.strip():
         system += "\n\nInstructions from the owner:\n" + cfg.instructions.strip()
@@ -498,7 +496,7 @@ async def groq_chat(
             "max_completion_tokens": 400,
             "temperature": 0.8,
         }
-        # Model "reasoning": suy nghĩ ít nhất có thể để trả lời nhanh.
+        # "Reasoning" model: think as little as possible to answer fast.
         if model.startswith("openai/gpt-oss"):
             body.update(reasoning_effort="low", include_reasoning=False)
         elif model.startswith("qwen/qwen3"):
@@ -513,16 +511,16 @@ async def groq_chat(
     except AIError as exc:
         if "404" not in str(exc):
             raise
-        # Cả hai model đều đã bị Groq gỡ: tự chọn model chat còn có.
+        # Both models were removed by Groq: auto-pick another available chat model.
         found = await groq_pick_model(cfg, exclude={primary, GROQ_FALLBACK_MODEL})
         if found is None:
             raise
-        app_logger.warning("Model Groq %s không còn; tự chuyển sang %s.", primary, found)
+        app_logger.warning("Groq model %s is gone; auto-switching to %s.", primary, found)
         reply, model = await call(found), found
         cfg.groq_model = found
         with contextlib.suppress(Exception):
             cfg.save()
-    # Model "thinking" (vd. qwen3) có thể kèm <think>...</think>.
+    # "Thinking" models (e.g. qwen3) may include <think>...</think>.
     reply = re.sub(r"<think>.*?</think>", "", reply, flags=re.S).strip()
     if SKIP_TOKEN in reply or reply.strip(" .<>").lower() == "skip" or not re.search(r"\w", reply):
         reply = ""
@@ -530,13 +528,13 @@ async def groq_chat(
 
 
 # ----------------------------------------------------------------------
-# Gemini: audio trực tiếp
+# Gemini: audio directly
 # ----------------------------------------------------------------------
 async def gemini_ask(
     cfg: VoiceAIConfig, speaker: str, wav: bytes, history: list[dict[str, str]],
     my_name: str | None = None,
 ) -> tuple[str, str, str]:
-    """Trả ``(transcript, reply, model)``."""
+    """Returns ``(transcript, reply, model)``."""
     system = GEMINI_RULES + _identity(my_name)
     if cfg.instructions.strip():
         system += "\n\nInstructions from the owner:\n" + cfg.instructions.strip()
@@ -585,7 +583,7 @@ _piper_lock = asyncio.Lock()
 
 
 def is_piper_voice(voice: str | None) -> bool:
-    """Tên có dạng giọng Piper (vd ``en_US-amy-medium``)."""
+    """Whether the name looks like a Piper voice (e.g. ``en_US-amy-medium``)."""
     return bool(re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}-[\w]+-(x_low|low|medium|high)", (voice or "").strip()))
 
 
@@ -602,7 +600,7 @@ def _piper_load(name: str) -> Any:
 
     model = PIPER_DIR / f"{name}.onnx"
     if not model.exists() or not model.with_suffix(".onnx.json").exists():
-        app_logger.info("Đang tải giọng Piper %s (~60 MB, chỉ lần đầu)...", name)
+        app_logger.info("Downloading the Piper voice %s (~60 MB, first time only)...", name)
         PIPER_DIR.mkdir(parents=True, exist_ok=True)
         download_voice(name, PIPER_DIR)
     return PiperVoice.load(str(model))
@@ -625,7 +623,7 @@ def _piper_synth(voice: Any, text: str, out: Path) -> None:
 
 
 async def piper_tts(text: str, voice_name: str | None = None, language: str | None = None) -> Path:
-    """Đọc ``text`` bằng Piper ra file WAV. Raise khi Piper lỗi."""
+    """Read ``text`` with Piper to a WAV file. Raises if Piper fails."""
     if not is_piper_voice(voice_name):
         lang = (language or "auto").lower()
         if lang not in PIPER_VOICES:
@@ -637,19 +635,19 @@ async def piper_tts(text: str, voice_name: str | None = None, language: str | No
     await asyncio.to_thread(_piper_synth, voice, text, out)
     if not out.exists() or out.stat().st_size <= 44:
         out.unlink(missing_ok=True)
-        raise RuntimeError("Piper trả về file rỗng")
+        raise RuntimeError("Piper returned an empty file")
     return out
 
 
 async def speak_file(cfg: VoiceAIConfig, text: str) -> Path:
-    """Piper (offline, nhanh) / edge-tts (online); lỗi thì dùng TTS hệ điều hành."""
+    """Piper (offline, fast) / edge-tts (online); falls back to the OS TTS on error."""
     text = text[:1000]
     if cfg.tts_engine == "piper":
         language = cfg.tts_language if cfg.tts_language in PIPER_VOICES else (detect_tts_language(text) or "en")
         try:
             return await piper_tts(text, _piper_voice_name(cfg, language))
         except Exception as exc:
-            app_logger.warning("Piper lỗi (%s), dùng TTS hệ thống.", error_text(exc))
+            app_logger.warning("Piper error (%s), using the system TTS.", error_text(exc))
     if cfg.tts_engine == "edge":
         language = cfg.tts_language if cfg.tts_language in EDGE_VOICES else (detect_tts_language(text) or "en")
         voice = cfg.tts_voice.strip()
@@ -663,20 +661,20 @@ async def speak_file(cfg: VoiceAIConfig, text: str) -> Path:
             await asyncio.wait_for(edge_tts.Communicate(text, voice).save(str(out)), timeout=EDGE_TIMEOUT)
             if out.exists() and out.stat().st_size > 0:
                 return out
-            raise RuntimeError("edge-tts trả về file rỗng")
+            raise RuntimeError("edge-tts returned an empty file")
         except asyncio.TimeoutError:
-            app_logger.warning("edge-tts chậm hơn %.0fs, dùng TTS hệ thống.", EDGE_TIMEOUT)
+            app_logger.warning("edge-tts slower than %.0fs, using the system TTS.", EDGE_TIMEOUT)
         except Exception as exc:
-            app_logger.warning("edge-tts lỗi (%s), dùng TTS hệ thống.", error_text(exc))
+            app_logger.warning("edge-tts error (%s), using the system TTS.", error_text(exc))
     voice = None if ("Neural" in cfg.tts_voice or "-" in cfg.tts_voice) else (cfg.tts_voice or None)
     return await synthesize_tts(text, voice, cfg.tts_language)
 
 
 async def warm_up(cfg: VoiceAIConfig) -> None:
-    """Mở sẵn kết nối tới AI/TTS (lần gọi đầu thường chậm do DNS/TLS)."""
+    """Warm up connections to the AI/TTS (the first call is usually slow: DNS/TLS)."""
     async def edge() -> None:
         if cfg.tts_engine == "piper":
-            # Nạp sẵn model Piper (và tải nếu chưa có) để câu đầu không chậm.
+            # Preload the Piper model (and download it if missing) so the first sentence isn't slow.
             language = cfg.tts_language if cfg.tts_language in PIPER_VOICES else "en"
             with contextlib.suppress(Exception):
                 voice = await _piper_voice(_piper_voice_name(cfg, language))
@@ -724,7 +722,7 @@ def _wake_words(cfg: VoiceAIConfig) -> list[str]:
 
 
 def _wake_match(cfg: VoiceAIConfig, text: str) -> bool:
-    """Câu có chứa từ gọi (so khớp chuỗi con: "даш" khớp Даша/Дашуля/Дашенька)."""
+    """Whether the sentence contains a wake word (substring match: "dash" matches Dasha/Dashulya)."""
     words = _wake_words(cfg)
     if not words:
         return True
@@ -739,24 +737,24 @@ ADDRESS_NOTES = {
 
 
 class VoiceAI:
-    """Quản lý các bot đang nghe và vòng hỏi–đáp với AI."""
+    """Manage the listening bots and the AI question-answer loop."""
 
     def __init__(self) -> None:
         self.config = VoiceAIConfig.load()
-        # Bot đang bật Voice AI; receiver dùng chung qua receiver_hub.
+        # Bots with Voice AI on; the receiver is shared via receiver_hub.
         self.listening: set[str] = set()
         self.busy: set[str] = set()
-        # Câu nói mới nhất đến trong lúc bot đang trả lời (xử lý ngay sau đó).
+        # Newest utterance that arrived while the bot was answering (handled right after).
         self.pending: dict[str, tuple[float, int, bytes, float]] = {}
         self.history: dict[int, deque[dict[str, str]]] = {}
         self.events: deque[dict[str, Any]] = deque(maxlen=EVENTS_KEPT)
         receiver_hub.removed_listeners.append(self._on_receiver_removed)
-        # channel_id -> (user_id, thời điểm) người bot vừa trả lời: cho phép nói tiếp không cần tên.
+        # channel_id -> (user_id, timestamp) the bot just answered: lets them keep talking without a name.
         self.last_reply: dict[int, tuple[int, float]] = {}
 
     @property
     def receivers(self) -> dict[str, VoiceReceiver]:
-        """Receiver của các bot đang bật Voice AI."""
+        """Receivers of the bots that have Voice AI on."""
         result = {}
         for bot_id in self.listening:
             receiver = receiver_hub.get(bot_id)
@@ -769,14 +767,14 @@ class VoiceAI:
         self.pending.pop(bot_id, None)
 
     # ------------------------------------------------------------------
-    # Cấu hình
+    # Config
     # ------------------------------------------------------------------
     def update_config(self, changes: dict[str, Any]) -> None:
         for key, value in changes.items():
             if value is None or not hasattr(self.config, key):
                 continue
             if key in SECRET_FIELDS and str(value).startswith("••••"):
-                continue  # giá trị masked gửi ngược lên
+                continue  # masked value sent back up
             setattr(self.config, key, value)
         self.config.save()
         for receiver in self.receivers.values():
@@ -833,7 +831,7 @@ class VoiceAI:
         self.pending.clear()
 
     # ------------------------------------------------------------------
-    # Hỏi–đáp
+    # Question-answer
     # ------------------------------------------------------------------
     def _event(self, **data: Any) -> dict[str, Any]:
         event = {"time": time.time(), **{k: v for k, v in data.items() if v is not None}}
@@ -852,14 +850,14 @@ class VoiceAI:
 
         if not cfg.auto_reply or not cfg.active_key:
             why = "auto-reply off" if not cfg.auto_reply else f"no {cfg.provider} API key"
-            app_logger.info("Nghe %s nói %.1fs (%s)%s", self._speaker(bot, user_id), seconds, why,
+            app_logger.info("Heard %s talk %.1fs (%s)%s", self._speaker(bot, user_id), seconds, why,
                             f" → {clip_path.name}" if clip_path else "")
             self._event(bot=bot.bot_id, speaker=self._speaker(bot, user_id), seconds=round(seconds, 1),
                         note=why, clip=clip_path.name if clip_path else None)
             return
 
         if bot.bot_id in self.busy:
-            # Giữ câu mới nhất, trả lời ngay khi xong câu hiện tại.
+            # Keep the newest utterance, answer as soon as the current one finishes.
             self.pending[bot.bot_id] = (time.monotonic(), user_id, wav, seconds)
             return
         self.busy.add(bot.bot_id)
@@ -876,7 +874,7 @@ class VoiceAI:
             self.busy.discard(bot.bot_id)
 
     def _address(self, cfg: VoiceAIConfig, channel_id: int, user_id: int, text: str) -> str | None:
-        """Câu có hướng tới bot không: "name" / "followup" / "any" (không đặt từ gọi) / None."""
+        """Whether the sentence targets the bot: "name" / "followup" / "any" (no wake word set) / None."""
         if not _wake_words(cfg):
             return "any"
         if _wake_match(cfg, text):
@@ -919,7 +917,7 @@ class VoiceAI:
                     return
                 address = self._address(cfg, channel_id, user_id, transcript)
                 if address is None:
-                    app_logger.info("🎙 %s: %s (không gọi tên, bỏ qua)", speaker, transcript)
+                    app_logger.info("🎙 %s: %s (no name, skipped)", speaker, transcript)
                     history.append({"role": "user", "content": f"{speaker}: {transcript}"})
                     self._event(bot=bot.bot_id, speaker=speaker, seconds=round(seconds, 1),
                                 transcript=transcript, note="no wake word", stt_engine=stt_engine)
@@ -930,11 +928,11 @@ class VoiceAI:
                 reply, model = await groq_chat(cfg, messages, my_name)
                 timings["ai"] = time.monotonic() - t1
         except Exception as exc:
-            app_logger.error("Voice AI lỗi: %s", error_text(exc))
+            app_logger.error("Voice AI error: %s", error_text(exc))
             self._event(bot=bot.bot_id, speaker=speaker, seconds=round(seconds, 1), error=error_text(exc))
             return
 
-        app_logger.info("🎙 %s: %s", speaker, transcript or "(không rõ)")
+        app_logger.info("🎙 %s: %s", speaker, transcript or "(unclear)")
         if transcript:
             history.append({"role": "user", "content": f"{speaker}: {transcript}"})
         if reply:
@@ -957,7 +955,7 @@ class VoiceAI:
                 ", ".join(f"{k} {v:.1f}s" for k, v in timings.items()),
             )
             await bot.play_audio(path, cfg.volume)
-            # Chờ đọc xong để không trả lời chồng lên chính mình.
+            # Wait until reading finishes so we don't answer over ourselves.
             await asyncio.sleep(0.3)
             for _ in range(600):
                 if not bot.is_playing:
@@ -965,7 +963,7 @@ class VoiceAI:
                 await asyncio.sleep(0.1)
             self.last_reply[channel_id] = (user_id, time.monotonic())
         except Exception as exc:
-            app_logger.error("Voice AI lỗi khi đọc câu trả lời: %s", error_text(exc))
+            app_logger.error("Voice AI error while reading the answer: %s", error_text(exc))
             self._event(bot=bot.bot_id, speaker=speaker, error=error_text(exc))
 
     def _save_clip(self, user_id: int, wav: bytes) -> Path:

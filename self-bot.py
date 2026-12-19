@@ -50,7 +50,7 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s',
     datefmt='%H:%M:%S'
 )
-# Tắt log nhiễu từ thư viện bên ngoài, chỉ hiện lỗi nghiêm trọng
+# Silence noisy logs from external libraries, show only critical errors
 logging.getLogger('discord').setLevel(logging.ERROR)
 logging.getLogger('discord.client').setLevel(logging.ERROR)
 logging.getLogger('discord.gateway').setLevel(logging.WARNING)
@@ -78,7 +78,7 @@ BANNER = """
 
 class VoiceClone(discord.Client):
     """
-    Client riêng biệt cho từng token, quản lý việc kết nối Voice.
+    A dedicated client per token, managing the Voice connection.
     """
     def __init__(self, token: str, channel_id: int):
         super().__init__()
@@ -86,42 +86,42 @@ class VoiceClone(discord.Client):
         self.target_channel_id: int = channel_id
         self.vc: Optional[discord.VoiceClient] = None
         self.is_connected: bool = False
-        # Auto-Room tracking: channel mới khi bị server bot move
+        # Auto-Room tracking: the new channel when moved by the server bot
         self.moved_to_channel: Optional[int] = None
-        self.is_leader: bool = False  # Đánh dấu token leader
+        self.is_leader: bool = False  # mark the leader token
 
     async def on_ready(self) -> None:
-        """Sự kiện khi bot login thành công."""
+        """Event fired when the bot logs in successfully."""
         logger.info(Fore.GREEN + f"[+] Logged in: {self.user} ({self.token_str[:6]}...)")
         await self.join_vc()
 
     async def on_voice_state_update(self, member, before, after) -> None:
-        """Theo dõi khi bot bị server bot move sang channel khác (Auto-Room)."""
-        # Chỉ quan tâm nếu là leader và bị move
+        """Track when the bot is moved to another channel by the server bot (Auto-Room)."""
+        # Only care if this is a leader and was moved
         if not self.is_leader:
             return
         if not self.user or member.id != self.user.id:
             return
 
-        # Detect: trước đó ở lobby, giờ bị move sang channel khác
+        # Detect: was in the lobby, now moved to another channel
         if (before.channel and after.channel
                 and before.channel.id != after.channel.id
                 and before.channel.id == self.target_channel_id):
             new_ch = after.channel
             self.moved_to_channel = new_ch.id
             logger.info(
-                Fore.GREEN + f"[*] LEADER {self.user} được move sang room: "
+                Fore.GREEN + f"[*] LEADER {self.user} moved to room: "
                 f"{new_ch.name} ({new_ch.id})"
             )
 
     async def join_vc(self) -> None:
-        """Tham gia vào Voice Channel bằng change_voice_state (Bypass Voice WS handshake)."""
+        """Join the Voice Channel via change_voice_state (bypass the Voice WS handshake)."""
         max_retries = 3
         for attempt in range(max_retries):
             try:
                 channel = self.get_channel(self.target_channel_id)
                 if not channel:
-                    # Thử fetch channel nếu không có trong cache (đôi khi cần thiết)
+                    # Try fetching the channel if it isn't cached (sometimes needed)
                     try:
                         channel = await self.fetch_channel(self.target_channel_id)
                     except:
@@ -133,8 +133,8 @@ class VoiceClone(discord.Client):
 
                 if isinstance(channel, discord.VoiceChannel) or isinstance(channel, discord.StageChannel):
                     guild = channel.guild
-                    # Join channel dùng change_voice_state (nhẹ hơn, ít lỗi 4006 với selfbot)
-                    # Lưu ý: self_video=False mặc định, user có thể bật sau
+                    # Join the channel via change_voice_state (lighter, fewer 4006 errors with a selfbot)
+                    # Note: self_video=False by default, the user can enable it later
                     await guild.change_voice_state(channel=channel, self_mute=False, self_deaf=False)
                     
                     # Polling wait for state update (Max 10s)
@@ -156,9 +156,9 @@ class VoiceClone(discord.Client):
                 await asyncio.sleep(2)
 
     async def toggle_state(self, mute: Optional[bool] = None, deaf: Optional[bool] = None, video: Optional[bool] = None) -> None:
-        """Bật/tắt trạng thái Mic/Deaf/Video."""
+        """Toggle Mic/Deaf/Video state."""
         try:
-            # 1. Tìm Channel (Cache -> Fetch)
+            # 1. Find the Channel (Cache -> Fetch)
             channel = self.get_channel(self.target_channel_id)
             if not channel:
                 try:
@@ -196,15 +196,15 @@ class VoiceClone(discord.Client):
             logger.error(f"[!] Failed to toggle state for {self.user}: {e}")
 
 class BotManager:
-    """Class quản lý tập trung các con bot."""
+    """Class that centrally manages the bots."""
     def __init__(self):
         self.bots: List[VoiceClone] = []
         self.tokens: List[str] = []
-        self.channel_ids: List[int] = []  # Hỗ trợ nhiều channel
+        self.channel_ids: List[int] = []  # supports multiple channels
         self.loop = asyncio.get_event_loop()
 
     def load_tokens(self, filepath: str = "tokens.txt") -> None:
-        """Đọc token từ file."""
+        """Load tokens from file."""
         if not os.path.exists(filepath):
             logger.error(Fore.RED + "File tokens.txt not found!")
             sys.exit(1)
@@ -216,7 +216,7 @@ class BotManager:
         logger.info(Fore.YELLOW + f"Loaded {len(self.tokens)} tokens.")
 
     async def safe_start_bot(self, bot: VoiceClone, token: str) -> None:
-        """Wrapper để chạy bot an toàn, bắt lỗi Login."""
+        """Wrapper to run a bot safely, catching Login errors."""
         try:
             await bot.start(token)
         except discord.LoginFailure:
@@ -227,30 +227,30 @@ class BotManager:
             print(Fore.RED + traceback.format_exc())
 
     async def start_all(self, delay: float = 5.0) -> None:
-        """Khởi động tất cả bot (có delay để tránh rate limit)."""
+        """Start all bots (with a delay to avoid rate limits)."""
         tasks = []
         num_channels = len(self.channel_ids)
         
         for i, token in enumerate(self.tokens):
             if len(token) < 5: continue 
             
-            # Round-robin: phân chia đều bot vào các channel
+            # Round-robin: split bots evenly across the channels
             assigned_channel = self.channel_ids[i % num_channels]
             bot = VoiceClone(token, assigned_channel)
             self.bots.append(bot)
             
             logger.info(Fore.BLUE + f"[*] Bot {i+1} → Channel {assigned_channel}")
             
-            # Tạo background task an toàn
+            # Create a background task safely
             asyncio.create_task(self.safe_start_bot(bot, token))
             
-            # Delay nhẹ giữa các lần login 
+            # Small delay between logins
             if i < len(self.tokens) - 1 and delay > 0:
                 print(Fore.BLACK + Style.BRIGHT + f"[*] Waiting {delay}s before next login... ({i+1}/{len(self.tokens)})")
                 await asyncio.sleep(delay) 
 
     async def toggle_all(self, mute_toggle: bool = False, cam_toggle: bool = False, deaf_toggle: bool = False) -> None:
-        """Hàm helper để toggle state cho toàn bộ bot."""
+        """Helper to toggle state for all bots."""
         ready_bots = [b for b in self.bots if b.is_ready()]
         print(Fore.CYAN + f"[*] Found {len(ready_bots)} ready bots. Executing toggle...")
         
@@ -265,17 +265,17 @@ class BotManager:
             print(Fore.YELLOW + "[!] No ready bots found.")
 
     async def spam_reaction(self, channel_id: int, message_id: int, emoji: str) -> None:
-        """Cho toàn bộ bot thả reaction vào tin nhắn chỉ định."""
+        """Have all bots add a reaction to the given message."""
         ready_bots = [b for b in self.bots if b.is_ready()]
         print(Fore.CYAN + f"[*] Found {len(ready_bots)} ready bots. Reacting with {emoji}...")
         
         count = 0
         for bot in ready_bots:
             try:
-                # Dùng HTTP request trực tiếp cho lẹ, đỡ phải fetch message
+                # Use a direct HTTP request for speed, avoiding a message fetch
                 await bot.http.add_reaction(channel_id, message_id, emoji)
                 count += 1
-                # Delay nhỏ để tránh spam API quá gắt
+                # Small delay to avoid hammering the API too hard
                 await asyncio.sleep(0.1) 
             except Exception as e:
                 logger.error(f"[!] Bot {bot.user} failed to react: {e}")
@@ -283,7 +283,7 @@ class BotManager:
         print(Fore.GREEN + f"[v] Reacted {count}/{len(ready_bots)} times.")
 
     async def rename_all(self, new_name: str) -> None:
-        """Đổi nickname cho toàn bộ bot."""
+        """Rename all bots."""
         ready_bots = [b for b in self.bots if b.is_ready()]
         target_nick = None if new_name.lower() == 'reset' else new_name
         
@@ -292,7 +292,7 @@ class BotManager:
         count = 0
         for bot in ready_bots:
             try:
-                # Tìm Guild từ Channel ID của bot đó
+                # Find the Guild from that bot's Channel ID
                 channel = bot.get_channel(bot.target_channel_id)
                 if not channel:
                     try:
@@ -301,14 +301,14 @@ class BotManager:
                         pass
                 
                 if channel:
-                    # Đổi tên
+                    # Rename
                     await channel.guild.me.edit(nick=target_nick)
                     logger.info(f"[+] Renamed {bot.user}")
                     count += 1
                 else:
                     logger.warning(f"[!] Guild not found for {bot.user}")
                 
-                # Delay an toàn
+                # Safe delay
                 await asyncio.sleep(1.0)
             except Exception as e:
                 logger.error(f"[!] Rename failed for {bot.user}: {e}")
@@ -316,21 +316,21 @@ class BotManager:
         print(Fore.GREEN + f"[v] Success: {count}/{len(ready_bots)}")
 
     async def auto_room_mode(self, lobby_id: int, leader_count: int = 5, delay: float = 5.0) -> None:
-        """Chế độ Auto-Room: leader join lobby, đợi move, rồi phân phối còn lại."""
+        """Auto-Room mode: leaders join the lobby, wait to be moved, then distribute the rest."""
         total = len(self.tokens)
         if total < leader_count:
-            print(Fore.RED + f"[!] Cần ít nhất {leader_count} token! Hiện có: {total}")
+            print(Fore.RED + f"[!] At least {leader_count} tokens required! Have: {total}")
             return
 
-        # --- Bước 1: Gửi leader vào lobby ---
-        print(Fore.YELLOW + f"\n[*] BƯỚC 1: Gửi {leader_count} leader vào lobby {lobby_id}...")
+        # --- Step 1: Send leaders into the lobby ---
+        print(Fore.YELLOW + f"\n[*] STEP 1: Sending {leader_count} leaders into lobby {lobby_id}...")
         leaders: List[VoiceClone] = []
         for i in range(leader_count):
             token = self.tokens[i]
             if len(token) < 5:
                 continue
             bot = VoiceClone(token, lobby_id)
-            bot.is_leader = True  # Đánh dấu leader để track move
+            bot.is_leader = True  # mark as leader to track the move
             leaders.append(bot)
             self.bots.append(bot)
             logger.info(Fore.BLUE + f"[*] Leader {i+1}/{leader_count} → Lobby {lobby_id}")
@@ -339,14 +339,14 @@ class BotManager:
                 print(Fore.BLACK + Style.BRIGHT + f"[*] Waiting {delay}s... ({i+1}/{leader_count})")
                 await asyncio.sleep(delay)
 
-        # --- Bước 2: Đợi leader được server bot move sang room mới ---
-        print(Fore.YELLOW + f"\n[*] BƯỚC 2: Đang đợi server bot tạo room và move leader...")
-        print(Fore.BLACK + Style.BRIGHT + "    (Timeout: 3 phút)")
+        # --- Step 2: Wait for the server bot to move the leaders to a new room ---
+        print(Fore.YELLOW + f"\n[*] STEP 2: Waiting for the server bot to create a room and move leaders...")
+        print(Fore.BLACK + Style.BRIGHT + "    (Timeout: 3 minutes)")
 
-        timeout_seconds: int = 180  # 3 phút
+        timeout_seconds: int = 180  # 3 minutes
         new_channel_id: Optional[int] = None
 
-        for tick in range(timeout_seconds * 2):  # Check mỗi 0.5s
+        for tick in range(timeout_seconds * 2):  # check every 0.5s
             await asyncio.sleep(0.5)
             for leader in leaders:
                 if leader.moved_to_channel:
@@ -354,42 +354,42 @@ class BotManager:
                     break
             if new_channel_id:
                 break
-            # Progress mỗi 10s
+            # Progress every 10s
             if tick > 0 and tick % 20 == 0:
                 elapsed = tick // 2
-                print(Fore.BLACK + Style.BRIGHT + f"    ... đã đợi {elapsed}s")
+                print(Fore.BLACK + Style.BRIGHT + f"    ... waited {elapsed}s")
 
         if not new_channel_id:
-            print(Fore.RED + "[!] TIMEOUT! Không phát hiện room mới sau 3 phút.")
-            print(Fore.RED + "    Đảm bảo server bot có auto-room khi join lobby.")
+            print(Fore.RED + "[!] TIMEOUT! No new room detected after 3 minutes.")
+            print(Fore.RED + "    Make sure the server bot has an auto-room on lobby join.")
             return
 
-        print(Fore.GREEN + f"[+] Phát hiện room mới: {new_channel_id}")
+        print(Fore.GREEN + f"[+] New room detected: {new_channel_id}")
 
-        # Đợi thêm 5s để đảm bảo tất cả leader đã được move
-        print(Fore.BLACK + Style.BRIGHT + "    Đợi thêm 5s để ổn định...")
+        # Wait another 5s to ensure all leaders have been moved
+        print(Fore.BLACK + Style.BRIGHT + "    Waiting another 5s to settle...")
         await asyncio.sleep(5)
 
-        # Thu thập tất cả room mới (phòng trường hợp leader bị chia nhiều room)
+        # Collect all new rooms (in case leaders were split across several)
         new_rooms: List[int] = list(set(
             leader.moved_to_channel for leader in leaders
             if leader.moved_to_channel
         ))
-        print(Fore.GREEN + f"[+] Tổng room mới phát hiện: {len(new_rooms)} → {new_rooms}")
+        print(Fore.GREEN + f"[+] Total new rooms detected: {len(new_rooms)} -> {new_rooms}")
 
-        # --- Bước 3: Phân phối token còn lại vào các room mới ---
+        # --- Step 3: Distribute the remaining tokens into the new rooms ---
         remaining_tokens = self.tokens[leader_count:]
         if not remaining_tokens:
-            print(Fore.YELLOW + "[!] Không còn token nào để phân phối.")
+            print(Fore.YELLOW + "[!] No tokens left to distribute.")
             return
 
         num_rooms = len(new_rooms)
-        print(Fore.YELLOW + f"\n[*] BƯỚC 3: Phân phối {len(remaining_tokens)} token còn lại vào {num_rooms} room...")
+        print(Fore.YELLOW + f"\n[*] STEP 3: Distributing {len(remaining_tokens)} remaining tokens into {num_rooms} rooms...")
 
         for i, token in enumerate(remaining_tokens):
             if len(token) < 5:
                 continue
-            # Round-robin phân phối vào các room
+            # Round-robin distribution into the rooms
             assigned_room = new_rooms[i % num_rooms]
             bot = VoiceClone(token, assigned_room)
             self.bots.append(bot)
@@ -399,16 +399,16 @@ class BotManager:
                 print(Fore.BLACK + Style.BRIGHT + f"[*] Waiting {delay}s... ({leader_count + i + 1}/{total})")
                 await asyncio.sleep(delay)
 
-        print(Fore.GREEN + f"\n[+] HOÀN TẤT! Đã phân phối tất cả {total} token.")
+        print(Fore.GREEN + f"\n[+] DONE! Distributed all {total} tokens.")
 
     async def shutdown(self) -> None:
-        """Đóng tất cả bot."""
+        """Close all bots."""
         print(Fore.RED + "\n[!] Shutting down all bots...")
         for bot in self.bots:
             await bot.close()
 
     async def control_loop(self) -> None:
-        """Menu điều khiển (Non-blocking)."""
+        """Control menu (non-blocking)."""
         while True:
             print(Fore.MAGENTA + "\n--- CONTROL MENU ---")
             print("1. Toggle Mic (Mute/Unmute All)")
@@ -418,7 +418,7 @@ class BotManager:
             print("5. Rename All Bots (Change Nick)")
             print("6. Exit")
             
-            # Chạy input trong executor để không chặn loop
+            # Run input in an executor so it doesn't block the loop
             choice = await self.loop.run_in_executor(None, input, Fore.YELLOW + "Choice: ")
             choice = choice.strip()
 
@@ -465,10 +465,10 @@ async def main():
         print(Fore.RED + "No tokens found!")
         return
 
-    # --- Chọn chế độ ---
-    print(Fore.CYAN + "\nChọn chế độ hoạt động:")
-    print(Fore.WHITE + "  1. Normal Mode  - Nhập channel, chia đều bot vào")
-    print(Fore.WHITE + "  2. Auto-Room    - 5 leader join lobby → server bot tạo room → phân phối còn lại")
+    # --- Choose mode ---
+    print(Fore.CYAN + "\nChoose a run mode:")
+    print(Fore.WHITE + "  1. Normal Mode  - Enter channels, split bots evenly")
+    print(Fore.WHITE + "  2. Auto-Room    - 5 leaders join the lobby -> server bot creates rooms -> distribute the rest")
     mode = await asyncio.get_event_loop().run_in_executor(None, input, Fore.YELLOW + "Mode (1/2): ")
     mode = mode.strip()
 
@@ -480,15 +480,15 @@ async def main():
     if mode == '2':
         # ===== AUTO-ROOM MODE =====
         print(Fore.CYAN + "\n--- AUTO-ROOM MODE ---")
-        print(Fore.CYAN + "Nhập Lobby Channel ID (kênh để 5 leader join vào):")
+        print(Fore.CYAN + "Enter the Lobby Channel ID (the channel the 5 leaders join):")
         try:
             lobby_str = await asyncio.get_event_loop().run_in_executor(None, input, "> ")
             lobby_id = int(lobby_str.strip())
         except ValueError:
-            print(Fore.RED + "ID không hợp lệ!")
+            print(Fore.RED + "Invalid ID!")
             return
 
-        print(Fore.CYAN + "Số lượng leader (mặc định 5):")
+        print(Fore.CYAN + "Number of leaders (default 5):")
         leader_str = await asyncio.get_event_loop().run_in_executor(None, input, "> ")
         leader_count = 5
         if leader_str.strip().isdigit():
@@ -497,7 +497,7 @@ async def main():
                 leader_count = 5
 
         print(Fore.GREEN + f"\n[+] Lobby: {lobby_id} | Leader: {leader_count} | Delay: {delay_time}s")
-        print(Fore.GREEN + f"[+] Token còn lại ({len(manager.tokens) - leader_count}) sẽ được phân phối sau.")
+        print(Fore.GREEN + f"[+] The remaining tokens ({len(manager.tokens) - leader_count}) will be distributed afterwards.")
 
         # Start auto-room trong background
         asyncio.create_task(manager.auto_room_mode(lobby_id, leader_count, delay_time))
@@ -511,27 +511,27 @@ async def main():
             channel_ids = [int(cid.strip()) for cid in cid_str.strip().split() if cid.strip()]
             
             if not channel_ids:
-                print(Fore.RED + "Không có channel ID nào được nhập!")
+                print(Fore.RED + "No channel ID entered!")
                 return
             
             manager.channel_ids = channel_ids
-            print(Fore.GREEN + f"[+] Đã nhập {len(channel_ids)} channel(s): {channel_ids}")
+            print(Fore.GREEN + f"[+] Entered {len(channel_ids)} channel(s): {channel_ids}")
             
-            # Hiển thị phân bổ bot
-            print(Fore.YELLOW + f"[*] {len(manager.tokens)} bot sẽ được chia đều vào {len(channel_ids)} channel")
+            # Show the bot distribution
+            print(Fore.YELLOW + f"[*] {len(manager.tokens)} bots will be split evenly across {len(channel_ids)} channels")
             for i, cid in enumerate(channel_ids):
                 bot_count = len([j for j in range(len(manager.tokens)) if j % len(channel_ids) == i])
                 print(Fore.BLACK + Style.BRIGHT + f"    Channel {cid}: ~{bot_count} bot")
                 
         except ValueError:
-            print(Fore.RED + "Invalid ID format. Chỉ nhập số, cách nhau bởi dấu cách.")
+            print(Fore.RED + "Invalid ID format. Enter numbers only, separated by spaces.")
             return
 
         # Start bots in background
         print(Fore.YELLOW + f"[*] Starting bots (Delay: {delay_time}s)...")
         asyncio.create_task(manager.start_all(delay=delay_time))
 
-    # Start control loop (chung cho cả 2 mode)
+    # Start control loop (shared by both modes)
     try:
         await manager.control_loop()
     except KeyboardInterrupt:

@@ -1,4 +1,4 @@
-"""Entrypoint khởi động dashboard (thay thế self-bot.py)."""
+"""Dashboard startup entrypoint (replaces self-bot.py)."""
 
 from __future__ import annotations
 
@@ -33,10 +33,10 @@ BANNER = """
 
 
 def get_local_ip() -> str:
-    """Trả về LAN IP của máy (không phải loopback)."""
+    """Return the machine's LAN IP (not loopback)."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        # Không gửi dữ liệu thật; chỉ để OS chọn interface và IP nguồn
+        # Don't send any real data; this just makes the OS pick an interface and source IP
         sock.connect(("8.8.8.8", 80))
         return str(sock.getsockname()[0])
     except OSError:
@@ -49,7 +49,7 @@ _shutdown_done = False
 
 
 async def shutdown() -> None:
-    """Dừng bot và tunnel; chỉ chạy cleanup một lần duy nhất."""
+    """Stop the bots and the tunnel; run cleanup only once."""
     global _shutdown_done
     if _shutdown_done:
         return
@@ -57,19 +57,19 @@ async def shutdown() -> None:
 
     await bot_manager.stop_all()
     await tunnel_manager.stop()
-    print("Hệ thống đã dừng.")
+    print("System stopped.")
     sys.stdout.flush()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Cleanup khi uvicorn shutdown (Ctrl+C hoặc SIGTERM)."""
+    """Cleanup on uvicorn shutdown (Ctrl+C or SIGTERM)."""
     yield
     await shutdown()
 
 
 def create_app() -> FastAPI:
-    """Tạo FastAPI app với middleware và toàn bộ route."""
+    """Create the FastAPI app with middleware and all routes."""
     app = FastAPI(title="kwishtt", lifespan=lifespan)
     app.middleware("http")(auth_middleware)
     app.include_router(api_router)
@@ -83,10 +83,10 @@ def create_app() -> FastAPI:
 
 
 def _schedule_auto_start() -> None:
-    """Tự khởi động bot từ payload START đã lưu nếu AUTO_START_BOTS bật.
+    """Auto-start the bots from the saved START payload if AUTO_START_BOTS is on.
 
-    Chạy như background task (filter token + login vẫn diễn ra trong
-    ``start_normal``/``start_auto_room``) để server không bị chặn chờ.
+        Runs as a background task (token filtering + login still happen inside
+        ``start_normal``/``start_auto_room``) so the server isn't blocked waiting.
     """
     if not config.auto_start_bots:
         return
@@ -94,7 +94,7 @@ def _schedule_auto_start() -> None:
     payload = load_start_state()
     if payload is None:
         app_logger.info(
-            "AUTO_START_BOTS bật nhưng chưa có payload START nào được lưu; bỏ qua."
+            "AUTO_START_BOTS is on but no START payload has been saved; skipping."
         )
         return
 
@@ -104,20 +104,20 @@ def _schedule_auto_start() -> None:
         delay = float(payload.get("delay", 5.0))
         leader_count = int(payload.get("leader_count", 5))
     except (TypeError, ValueError):
-        app_logger.warning("Payload START đã lưu không hợp lệ; bỏ qua auto-start.")
+        app_logger.warning("Saved START payload is invalid; skipping auto-start.")
         return
 
     if mode not in ("normal", "auto_room") or not channel_ids:
-        app_logger.warning("Payload START đã lưu không hợp lệ; bỏ qua auto-start.")
+        app_logger.warning("Saved START payload is invalid; skipping auto-start.")
         return
     if not bot_manager.tokens:
         app_logger.warning(
-            "AUTO_START_BOTS bật nhưng chưa có token nào; bỏ qua auto-start."
+            "AUTO_START_BOTS is on but there are no tokens; skipping auto-start."
         )
         return
 
     app_logger.info(
-        "AUTO_START_BOTS bật: tự khởi động bot (mode=%s, channels=%s, delay=%s)...",
+        "AUTO_START_BOTS on: auto-starting the bots (mode=%s, channels=%s, delay=%s)...",
         mode,
         channel_ids,
         delay,
@@ -131,39 +131,39 @@ def _schedule_auto_start() -> None:
 
 
 def print_banner(lan_ip: str, tunnel_url: str | None) -> None:
-    """In banner và link truy cập ra terminal."""
+    """Print the banner and access links to the terminal."""
     os.system("cls" if os.name == "nt" else "clear")
     print(BANNER)
     print()
-    print(" Dashboard đang chạy!")
+    print(" Dashboard is running!")
     print()
-    print(f" Truy cập LAN   : http://{lan_ip}:{config.port}")
+    print(f" LAN access   : http://{lan_ip}:{config.port}")
     if tunnel_url:
-        print(f" Truy cập Remote: {tunnel_url}")
+        print(f" Remote access: {tunnel_url}")
     else:
-        print(" Cloudflare Tunnel không khả dụng")
+        print(" Cloudflare Tunnel unavailable")
     print()
-    print(" Bấm Ctrl+C để dừng hệ thống.")
-    # Đảm bảo banner hiện ngay cả khi stdout bị redirect
+    print(" Press Ctrl+C to stop the system.")
+    # Make sure the banner shows even when stdout is redirected
     sys.stdout.flush()
 
 
 async def main() -> None:
-    """Khởi động dashboard: config, tunnel, web server và cleanup khi dừng."""
+    """Start the dashboard: config, tunnel, web server, and cleanup on exit."""
     first_run_setup()
     config.reload()
 
-    # Nạp token từ file để giữ nguyên dữ liệu giữa các phiên
+    # Load tokens from file to keep data between sessions
     bot_manager.tokens_file = config.tokens_file
     bot_manager.load_tokens()
 
-    # Inject cấu hình sống vào engine (engine không import config).
+    # Inject live config into the engine (the engine doesn't import config).
     bot_manager.auto_filter_tokens = config.auto_filter_tokens
 
     loop = asyncio.get_running_loop()
     log_handler.set_loop(loop)
 
-    # Nối thông báo link tunnel mới (webhook) trước khi tunnel start
+    # Wire up the new-tunnel-link notification (webhook) before the tunnel starts
     tunnel_manager.add_url_callback(notify_new_url)
     tunnel_manager.binary_path = config.cloudflared_path
 
@@ -175,17 +175,17 @@ async def main() -> None:
         if config.enable_tunnel:
             tunnel_url = await tunnel_manager.start(config.port)
             if tunnel_url is None:
-                app_logger.warning("Không khởi động được Cloudflare Tunnel.")
+                app_logger.warning("Could not start the Cloudflare Tunnel.")
         else:
-            app_logger.info("Cloudflare Tunnel đang tắt trong cấu hình.")
+            app_logger.info("Cloudflare Tunnel is disabled in the config.")
 
-        # Sau khi tunnel sẵn sàng: tự start bot nếu được bật trong cấu hình
+        # Once the tunnel is ready: auto-start the bots if enabled in the config
         _schedule_auto_start()
 
         print_banner(lan_ip, tunnel_url)
 
-        # uvicorn.run() sẽ tạo event loop mới, không gọi được trong async main;
-        # dùng Server.serve() để chạy cùng loop với bot_manager/tunnel.
+        # uvicorn.run() creates a new event loop, which we can't use inside async main;
+        # use Server.serve() to run on the same loop as bot_manager/tunnel.
         server = uvicorn.Server(
             uvicorn.Config(
                 app,
@@ -196,7 +196,7 @@ async def main() -> None:
         )
         await server.serve()
     finally:
-        # Lưới an toàn nếu uvicorn thoát mà không chạy lifespan shutdown
+        # Safety net if uvicorn exits without running the lifespan shutdown
         await shutdown()
 
 
@@ -204,5 +204,5 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        # Ctrl+C rơi ra ngoài main (ví dụ ngay lúc khởi động) -> thoát êm
+        # Ctrl+C escaping main (e.g. right at startup) -> exit quietly
         pass

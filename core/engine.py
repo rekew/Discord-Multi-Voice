@@ -1,10 +1,10 @@
-"""Quản lý bot cho dashboard: class Bot và BotManager.
+"""Bot management for the dashboard: the Bot and BotManager classes.
 
-Module này là phiên bản tái cấu trúc của ``self-bot.py`` dành cho web
-dashboard. Mọi thao tác I/O đều dùng ``app_logger`` từ ``core.logger``.
+This module is a refactor of ``self-bot.py`` for the web
+dashboard. All I/O uses ``app_logger`` from ``core.logger``.
 
-Ghi chú: ``self-bot.py`` vẫn được giữ nguyên; module này thay thế lớp điều
-khiển bằng terminal (control_loop) bằng API cho dashboard.
+Note: ``self-bot.py`` is kept as-is; this module replaces the terminal
+control layer (control_loop) with an API for the dashboard.
 """
 
 from __future__ import annotations
@@ -34,30 +34,30 @@ patch_voice_gateway()
 BotState = dict[str, Any]
 StateListener = Callable[[BotState], Any]
 
-# Gốc project (thư mục chứa core/) để đường dẫn tương đối luôn ổn định
+# Project root (the folder containing core/) so relative paths stay stable
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# Dữ liệu người dùng (token, cache audio...): DATA_DIR nếu có (Docker), không thì project.
+# User data (tokens, audio cache...): DATA_DIR if set (Docker), else the project.
 _DATA_DIR = Path(os.getenv("DATA_DIR") or _PROJECT_ROOT)
 
 TOKEN_CHECK_URL = "https://discord.com/api/v9/users/@me"
 TOKEN_CHECK_CONCURRENCY = 10
 TOKEN_CHECK_TIMEOUT_SECONDS = 10.0
-# Timeout giai đoạn login (HTTP static_login).
+# Login phase timeout (HTTP static_login).
 LOGIN_TIMEOUT_SECONDS = 30.0
-# Timeout chờ bot ready sau khi login+connect; quá hạn thì bỏ bot này
-# (đánh dấu error) để một token treo không giữ fleet vô hạn. Sau khi
-# ready, vòng connect chạy dài hạn như cũ.
+# Timeout waiting for a bot to become ready after login+connect; past that we drop
+# the bot (mark it errored) so one hung token can't hold the fleet forever. Once
+# ready, the connect loop runs long-term as before.
 READY_TIMEOUT_SECONDS = 120.0
-# Thời gian chờ leader được move sang room mới trong auto-room.
+# Time to wait for a leader to be moved to a new room in auto-room.
 AUTO_ROOM_LEADER_TIMEOUT_SECONDS = 180.0
 
 
 
-# Phát âm thanh: ffmpeg giải mã file -> Opus; file upload/TTS lưu tạm ở đây.
+# Audio playback: ffmpeg decodes the file -> Opus; uploads/TTS are stored here temporarily.
 
 
 def _resolve_ffmpeg() -> str:
-    """FFMPEG_PATH > ffmpeg trong PATH > bản ffmpeg đóng gói của imageio-ffmpeg."""
+    """FFMPEG_PATH > ffmpeg on PATH > the ffmpeg bundled with imageio-ffmpeg."""
     configured = os.getenv("FFMPEG_PATH")
     if configured:
         return configured
@@ -76,21 +76,19 @@ AUDIO_CACHE_DIR = _DATA_DIR / "audio_cache"
 TTS_MAX_CHARS = 1000
 
 
-# Ngôn ngữ TTS hỗ trợ: mã -> (locale macOS ``say``, giọng espeak-ng).
+# Supported TTS languages: code -> (macOS ``say`` locale, espeak-ng voice).
 TTS_LANGUAGES: dict[str, tuple[str, str]] = {
     "en": ("en_US", "en-us"),
-    "vi": ("vi_VN", "vi"),
     "ru": ("ru_RU", "ru"),
 }
-# Giọng macOS ưu tiên cho từng locale (nếu máy có cài).
+# Preferred macOS voices per locale (if installed).
 _PREFERRED_SAY_VOICES: dict[str, tuple[str, ...]] = {
     "en_US": ("Samantha", "Alex"),
-    "vi_VN": ("Linh",),
     "ru_RU": ("Milena", "Yuri", "Katya"),
 }
-# Windows: dùng SAPI có sẵn (System.Speech) qua PowerShell. Tham số truyền qua
-# biến môi trường để không phải escape/quote text người dùng.
-_WINDOWS_CULTURES: dict[str, str] = {"en": "en-US", "vi": "vi-VN", "ru": "ru-RU"}
+# Windows: use the built-in SAPI (System.Speech) via PowerShell. Parameters are
+# passed through environment variables so user text needs no escaping/quoting.
+_WINDOWS_CULTURES: dict[str, str] = {"en": "en-US", "ru": "ru-RU"}
 _WINDOWS_TTS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
@@ -119,7 +117,7 @@ $s.Dispose()
 
 
 def _find_espeak() -> str | None:
-    """espeak-ng trong PATH, hoặc chỗ cài mặc định của bản Windows (.msi)."""
+    """espeak-ng on PATH, or the default install location of the Windows build (.msi)."""
     found = shutil.which("espeak-ng") or shutil.which("espeak")
     if found or os.name != "nt":
         return found
@@ -132,24 +130,18 @@ def _find_espeak() -> str | None:
 
 
 _CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
-_VIETNAMESE_RE = re.compile(
-    r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
-    re.IGNORECASE,
-)
 _say_voices_cache: dict[str, list[str]] | None = None
 
 
 def detect_tts_language(text: str) -> str | None:
-    """Đoán ngôn ngữ theo ký tự: Cyrillic -> ru, dấu tiếng Việt -> vi."""
+    """Guess the language from the characters: Cyrillic -> ru, otherwise None (English)."""
     if _CYRILLIC_RE.search(text):
         return "ru"
-    if _VIETNAMESE_RE.search(text):
-        return "vi"
     return None
 
 
 async def _say_voices_by_locale(say: str) -> dict[str, list[str]]:
-    """Danh sách giọng ``say`` đã cài, nhóm theo locale (cache sau lần đầu)."""
+    """Installed ``say`` voices grouped by locale (cached after the first call)."""
     global _say_voices_cache
     if _say_voices_cache is not None:
         return _say_voices_cache
@@ -166,13 +158,13 @@ async def _say_voices_by_locale(say: str) -> dict[str, list[str]]:
             if match:
                 voices.setdefault(match.group(2), []).append(match.group(1).strip())
     except Exception as exc:
-        app_logger.warning("Không đọc được danh sách giọng của say: %s", exc)
+        app_logger.warning("Could not read the say voice list: %s", exc)
     _say_voices_cache = voices
     return voices
 
 
 async def _pick_say_voice(say: str, locale: str) -> str:
-    """Chọn giọng ``say`` cho locale; raise khi máy chưa cài giọng nào."""
+    """Pick a ``say`` voice for the locale; raises if none is installed."""
     installed = (await _say_voices_by_locale(say)).get(locale, [])
     for name in _PREFERRED_SAY_VOICES.get(locale, ()):
         if name in installed:
@@ -180,7 +172,7 @@ async def _pick_say_voice(say: str, locale: str) -> str:
     if installed:
         return installed[0]
     raise RuntimeError(
-        f"macOS chưa cài giọng {locale}: System Settings → Accessibility → "
+        f"macOS has no {locale} voice installed: System Settings > Accessibility > "
         "Spoken Content → System Voice → Manage Voices"
     )
 
@@ -188,26 +180,26 @@ async def _pick_say_voice(say: str, locale: str) -> str:
 async def synthesize_tts(
     text: str, voice: str | None = None, language: str | None = None
 ) -> Path:
-    """Tạo file giọng nói từ ``text`` bằng TTS của hệ điều hành.
+    """Create a speech file from ``text`` using the OS TTS.
 
-    macOS dùng ``say``; Linux dùng ``espeak-ng``/``espeak``. ``language``
-    là ``en``/``vi``/``ru`` hoặc ``auto``/None (tự đoán theo ký tự);
-    ``voice`` (nếu có) ghi đè giọng chọn theo ngôn ngữ. Raise
-    RuntimeError khi không có engine nào hoặc tạo file thất bại.
+    macOS uses ``say``; Linux uses ``espeak-ng``/``espeak``. ``language``
+    is ``en``/``ru`` or ``auto``/None (guessed from the characters);
+    ``voice`` (if given) overrides the language-based voice. Raises
+    RuntimeError when no engine is available or file creation fails.
     """
     text = text.strip()
     if not text:
-        raise RuntimeError("Nội dung TTS trống")
+        raise RuntimeError("Empty TTS content")
     if len(text) > TTS_MAX_CHARS:
-        raise RuntimeError(f"Nội dung TTS tối đa {TTS_MAX_CHARS} ký tự")
+        raise RuntimeError(f"TTS content max {TTS_MAX_CHARS} characters")
     voice = (voice or "").strip() or None
     if voice is not None and not re.fullmatch(r"[\w .()+-]{1,64}", voice):
-        raise RuntimeError("Tên giọng đọc không hợp lệ")
+        raise RuntimeError("Invalid voice name")
     language = (language or "auto").strip().lower()
     if language == "auto":
         language = detect_tts_language(text) or ""
     elif language not in TTS_LANGUAGES:
-        raise RuntimeError("Ngôn ngữ TTS không hỗ trợ")
+        raise RuntimeError("Unsupported TTS language")
 
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     stem = f"tts-{int(time.time() * 1000)}-{random.randint(0, 9999):04d}"
@@ -234,7 +226,7 @@ async def synthesize_tts(
                 "TTS_VOICE": voice or "",
                 "TTS_CULTURE": _WINDOWS_CULTURES.get(language, "") if not voice else "",
             }
-            voice = None  # đã truyền qua env, không thêm "-v" vào lệnh
+            voice = None  # passed via env, don't add "-v" to the command
         elif say:
             out = AUDIO_CACHE_DIR / f"{stem}.aiff"
             cmd = [say, "-o", str(out), "-f", str(text_file)]
@@ -247,7 +239,7 @@ async def synthesize_tts(
                 voice = TTS_LANGUAGES[language][1]
         else:
             raise RuntimeError(
-                "Không có TTS: cài espeak-ng (Linux), hoặc dùng macOS/Windows"
+                "No TTS available: install espeak-ng (Linux), or use macOS/Windows"
             )
     except RuntimeError:
         text_file.unlink(missing_ok=True)
@@ -267,12 +259,12 @@ async def synthesize_tts(
         text_file.unlink(missing_ok=True)
     if proc.returncode != 0 or not out.exists():
         detail = stderr.decode("utf-8", "replace").strip() if stderr else ""
-        raise RuntimeError(f"TTS thất bại: {detail or proc.returncode}")
+        raise RuntimeError(f"TTS failed: {detail or proc.returncode}")
     return out
 
 
 def cleanup_audio_cache(max_age_seconds: float = 6 * 3600) -> None:
-    """Xoá file audio tạm cũ hơn ``max_age_seconds`` (best-effort)."""
+    """Delete temporary audio files older than ``max_age_seconds`` (best-effort)."""
     if not AUDIO_CACHE_DIR.is_dir():
         return
     cutoff = time.time() - max_age_seconds
@@ -283,12 +275,12 @@ def cleanup_audio_cache(max_age_seconds: float = 6 * 3600) -> None:
 
 
 def _unchecked_health_entry() -> dict[str, Any]:
-    """Trạng thái sức khỏe token chưa từng được kiểm tra."""
+    """Health status of a token that has never been checked."""
     return {"status": "unchecked", "last_checked_at": None}
 
 
 def _resolve_tokens_path(filepath: str) -> Path:
-    """Đổi đường dẫn file token thành tuyệt đối, neo theo thư mục project."""
+    """Make the token file path absolute, anchored to the project folder."""
     path = Path(filepath)
     if path.is_absolute():
         return path
@@ -296,11 +288,11 @@ def _resolve_tokens_path(filepath: str) -> Path:
 
 
 # -----------------------------------------------------------------------------
-# Emoji extraction (pure, stdlib only): emoji đầu tiên trong nội dung tin nhắn
+# Emoji extraction (pure, stdlib only): the first emoji in a message's content
 # -----------------------------------------------------------------------------
 _CUSTOM_EMOJI_RE = re.compile(r"<a?:([A-Za-z0-9_]{2,32}):(\d+)>")
 
-# Các khoảng codepoint coi là emoji base (pragmatic, stdlib-only thay cho \p{Emoji}).
+# Codepoint ranges treated as emoji base (pragmatic, stdlib-only instead of \p{Emoji}).
 _EMOJI_BASE_RANGES: tuple[tuple[int, int], ...] = (
     (0x1F000, 0x1FAFF),  # pictographs, emoticons, transport, flags (RI), skin tones...
     (0x2600, 0x27BF),  # misc symbols + dingbats (☀-➿)
@@ -342,14 +334,14 @@ _KEYCAP_BASES = frozenset("#*0123456789")
 
 
 def _is_emoji_base_codepoint(cp: int) -> bool:
-    """True nếu codepoint là emoji base theo các khoảng pragmatic ở trên."""
+    """True if the codepoint is an emoji base per the pragmatic ranges above."""
     if cp in _EMOJI_BASE_SINGLES:
         return True
     return any(lo <= cp <= hi for lo, hi in _EMOJI_BASE_RANGES)
 
 
 def _keycap_end(content: str, start: int, limit: int) -> int | None:
-    """End index của keycap sequence tại ``start`` (#/* /0-9 [FE0F] 20E3), hoặc None."""
+    """End index of the keycap sequence at ``start`` (#/* /0-9 [FE0F] 20E3), or None."""
     if start >= limit or content[start] not in _KEYCAP_BASES:
         return None
     j = start + 1
@@ -361,7 +353,7 @@ def _keycap_end(content: str, start: int, limit: int) -> int | None:
 
 
 def _is_emoji_unit_start(content: str, index: int, limit: int) -> bool:
-    """True nếu vị trí ``index`` bắt đầu một emoji unit (base / RI / keycap)."""
+    """True if position ``index`` starts an emoji unit (base / RI / keycap)."""
     if index >= limit:
         return False
     cp = ord(content[index])
@@ -371,10 +363,10 @@ def _is_emoji_unit_start(content: str, index: int, limit: int) -> bool:
 
 
 def _consume_emoji_unit(content: str, start: int, limit: int) -> int:
-    """Ăn hết một emoji unit tại ``start``; trả end index (start nếu không phải emoji)."""
+    """Consume one emoji unit at ``start``; return the end index (start if not an emoji)."""
     cp = ord(content[start])
 
-    # Cờ quốc gia: hai regional indicator liên tiếp = một emoji.
+    # National flags: two consecutive regional indicators = one emoji.
     if _RI_FIRST <= cp <= _RI_LAST:
         end = start + 1
         if end < limit and _RI_FIRST <= ord(content[end]) <= _RI_LAST:
@@ -391,7 +383,7 @@ def _consume_emoji_unit(content: str, start: int, limit: int) -> int:
 
     end = start + 1
 
-    # Cờ phân vùng (🏴 + tag chars ... + E007F), ví dụ England/Scotland/Wales.
+    # Subdivision flags (🏴 + tag chars ... + E007F), e.g. England/Scotland/Wales.
     if cp == 0x1F3F4:
         j = end
         while j < limit and _TAG_FIRST <= ord(content[j]) <= _TAG_LAST:
@@ -400,8 +392,8 @@ def _consume_emoji_unit(content: str, start: int, limit: int) -> int:
                 break
         end = j
 
-    # Modifier nối ngay sau base: VS16 FE0F và skin tone, theo bất kỳ thứ tự nào
-    # (ví dụ ☝️🏽 = 261D FE0F 1F3FD).
+    # Modifiers right after the base: VS16 FE0F and skin tone, in any order
+    # (e.g. ☝️🏽 = 261D FE0F 1F3FD).
     while end < limit:
         next_cp = ord(content[end])
         if next_cp == _VS16 or _SKIN_TONE_FIRST <= next_cp <= _SKIN_TONE_LAST:
@@ -412,23 +404,23 @@ def _consume_emoji_unit(content: str, start: int, limit: int) -> int:
 
 
 def _consume_unicode_emoji(content: str, start: int, limit: int) -> int:
-    """Ăn hết emoji unicode tại ``start`` gồm modifier và chuỗi ZWJ (200D)."""
+    """Consume the unicode emoji at ``start`` including modifiers and a ZWJ sequence (200D)."""
     end = _consume_emoji_unit(content, start, limit)
-    if end == start:  # pragma: no cover - caller đã kiểm tra unit start
+    if end == start:  # pragma: no cover - caller already checked unit start
         return end
     while end < limit and ord(content[end]) == _ZWJ:
         next_start = end + 1
         if not _is_emoji_unit_start(content, next_start, limit):
             break
         next_end = _consume_emoji_unit(content, next_start, limit)
-        if next_end <= next_start:  # pragma: no cover - đã kiểm tra ở trên
+        if next_end <= next_start:  # pragma: no cover - checked above
             break
         end = next_end
     return end
 
 
 def _find_first_unicode_emoji(content: str, limit: int) -> str | None:
-    """Tìm emoji unicode đầu tiên trong ``content[:limit]``; trả chuỗi hoặc None."""
+    """Find the first unicode emoji in ``content[:limit]``; return the string or None."""
     index = 0
     while index < limit:
         if _is_emoji_unit_start(content, index, limit):
@@ -440,19 +432,19 @@ def _find_first_unicode_emoji(content: str, limit: int) -> str | None:
 
 
 def extract_first_emoji(content: str) -> str | None:
-    """Trả emoji đầu tiên trong ``content`` theo thứ tự văn bản, hoặc None.
+    """Return the first emoji in ``content`` in text order, or None.
 
-    Ưu tiên theo vị trí xuất hiện (custom và unicode tranh nhau theo index):
-    custom emoji ``<a?:name:id>`` trả ``"name:id"`` (bỏ tiền tố animated);
-    unicode trả nguyên chuỗi gốc (gồm skin tone/VS16, cặp cờ regional
-    indicator, keycap, và toàn bộ chuỗi ZWJ nếu có). Hàm thuần stdlib,
-    không I/O.
+    Prioritized by position (custom and unicode compete by index):
+    custom emoji ``<a?:name:id>`` returns ``"name:id"`` (drops the animated prefix);
+    unicode returns the original string (including skin tone/VS16, regional
+    indicator flag pairs, keycap, and the full ZWJ sequence if any). Pure stdlib,
+    no I/O.
     """
     if not content:
         return None
 
     custom_match = _CUSTOM_EMOJI_RE.search(content)
-    # Unicode chỉ được thắng nếu xuất hiện trước custom emoji đầu tiên.
+    # Unicode only wins if it appears before the first custom emoji.
     limit = custom_match.start() if custom_match else len(content)
     unicode_emoji = _find_first_unicode_emoji(content, limit)
     if unicode_emoji is not None:
@@ -464,10 +456,10 @@ def extract_first_emoji(content: str) -> str | None:
 
 # -----------------------------------------------------------------------------
 # MONKEY PATCH: Fix discord.py-self compatibility with new Discord API
-# (giữ nguyên từ self-bot.py, chỉ thay print bằng logging)
+# (kept from self-bot.py, only swapping print for logging)
 # -----------------------------------------------------------------------------
 def _apply_discord_hotfix() -> None:
-    """Patch FriendFlags để tránh crash khởi động với discord.py-self."""
+    """Patch FriendFlags to avoid a startup crash with discord.py-self."""
 
     def _patched_friend_flags_from_dict(cls: type, data: dict[str, Any] | None) -> Any:
         if data is None:
@@ -487,26 +479,26 @@ def _apply_discord_hotfix() -> None:
             target_flags = getattr(discord.flags, "FriendFlags", None)
 
         if target_flags is None:
-            # discord.py-self >= 2.1 không còn FriendFlags (đã tự sửa lỗi này).
-            app_logger.debug("Không có FriendFlags; bỏ qua hotfix (không cần với bản mới).")
+            # discord.py-self >= 2.1 no longer has FriendFlags (already fixed this).
+            app_logger.debug("No FriendFlags; skipping the hotfix (not needed on newer versions).")
             return
 
         target_flags._from_dict = classmethod(_patched_friend_flags_from_dict)
-        app_logger.info("Đã áp dụng hotfix FriendFlags cho discord.py-self.")
+        app_logger.info("Applied the FriendFlags hotfix for discord.py-self.")
     except Exception as exc:
-        app_logger.warning("Không thể áp dụng hotfix discord.py-self: %s", exc)
+        app_logger.warning("Could not apply the discord.py-self hotfix: %s", exc)
 
 
 _apply_discord_hotfix()
 
 
 def _invoke_callback(callback: Callable[..., Any], *args: Any) -> None:
-    """Gọi callback đồng bộ/async an toàn, không làm hỏng luồng gọi."""
+    """Call a sync/async callback safely, without breaking the calling flow."""
     try:
         result = callback(*args)
     except Exception:
         app_logger.exception(
-            "Callback %s gặp lỗi", getattr(callback, "__qualname__", callback)
+            "Callback %s raised an error", getattr(callback, "__qualname__", callback)
         )
         return
 
@@ -518,7 +510,7 @@ def _invoke_callback(callback: Callable[..., Any], *args: Any) -> None:
     except RuntimeError:
         if inspect.iscoroutine(result):
             result.close()
-        app_logger.warning("Không có event loop đang chạy để thực thi callback async.")
+        app_logger.warning("No running event loop to run the async callback.")
         return
 
     task = loop.create_task(result)  # type: ignore[arg-type]
@@ -526,17 +518,17 @@ def _invoke_callback(callback: Callable[..., Any], *args: Any) -> None:
 
 
 def _on_async_callback_done(task: "asyncio.Task[Any]") -> None:
-    """Ghi nhận lỗi từ callback async mà không gây warning 'never retrieved'."""
+    """Record an error from an async callback without a 'never retrieved' warning."""
     try:
         task.result()
     except asyncio.CancelledError:
         pass
     except Exception as exc:
-        app_logger.error("Callback async gặp lỗi: %s", exc)
+        app_logger.error("Async callback raised an error: %s", exc)
 
 
 class Bot(discord.Client):
-    """Client riêng cho từng token, quản lý kết nối voice và state cho API."""
+    """A dedicated client per token, managing the voice connection and state for the API."""
 
     def __init__(
         self,
@@ -546,22 +538,22 @@ class Bot(discord.Client):
         super().__init__()
         self.token_str: str = token
         self.target_channel_id: int = channel_id
-        # Guild đổi tên thành công gần nhất — để đổi nickname được cả khi
-        # bot đã rời voice.
+        # The guild where the last successful rename happened - so renaming works even
+        # after the bot has left voice.
         self._last_rename_guild_id: int | None = None
         self.vc: discord.VoiceClient | None = None
-        # Tuần tự hoá connect/play để hai lệnh phát cùng lúc không đua nhau mở voice.
+        # Serialize connect/play so two simultaneous play commands don't race to open voice.
         self._audio_lock: asyncio.Lock = asyncio.Lock()
         self.is_connected: bool = False
         self.is_streaming: bool = False
-        # Voice AI đang nghe voice qua bot này (core/voice_ai.py đặt).
+        # Voice AI is listening in voice through this bot (set by core/voice_ai.py).
         self.is_listening: bool = False
         self.moved_to_channel: int | None = None
         self.is_leader: bool = False
         self.error: str | None = None
         self.ready_at: float | None = None
         self.on_state_change: Callable[[BotState], Any] | None = None
-        # Tin nhắn DM mới (gửi/nhận) → BotManager đẩy lên dashboard realtime.
+        # New DM message (sent/received) -> BotManager pushes it to the dashboard in realtime.
         self.on_dm_event: Callable[[dict[str, Any]], Any] | None = None
 
     # ------------------------------------------------------------------
@@ -569,12 +561,12 @@ class Bot(discord.Client):
     # ------------------------------------------------------------------
     @property
     def token_masked(self) -> str:
-        """Trả token đã che, dùng để hiển thị trên dashboard."""
+        """Return the masked token, for safe display on the dashboard."""
         return f"{self.token_str[:6]}..."
 
     @property
     def bot_id(self) -> str:
-        """ID duy nhất cho dashboard: Discord user ID, hoặc hash token khi chưa login."""
+        """Unique ID for the dashboard: Discord user ID, or a token hash before login."""
         if self.user is not None:
             return str(self.user.id)
         digest = hashlib.sha256(self.token_str.encode("utf-8")).hexdigest()[:16]
@@ -582,12 +574,12 @@ class Bot(discord.Client):
 
     @property
     def is_in_voice(self) -> bool:
-        """Bot có đang ở trong một voice channel hay không."""
+        """Whether the bot is in a voice channel."""
         return self._current_voice_channel() is not None
 
     @property
     def latency_ms(self) -> int:
-        """Độ trễ gateway (ms), trả -1 khi chưa có số đo hợp lệ."""
+        """Gateway latency (ms); returns -1 when there is no valid measurement yet."""
         latency = self.latency
         if latency is None or not math.isfinite(latency):
             return -1
@@ -595,17 +587,17 @@ class Bot(discord.Client):
 
     @property
     def uptime_seconds(self) -> float:
-        """Thời gian bot đã ready (giây), 0.0 nếu chưa từng ready."""
+        """How long the bot has been ready (seconds), 0.0 if never ready."""
         if self.ready_at is None:
             return 0.0
         return round(time.time() - self.ready_at, 1)
 
     def my_voice(self, guild: discord.Guild | None) -> discord.VoiceState | None:
-        """Voice state của chính bot trong ``guild``.
+        """The bot's own voice state in ``guild``.
 
-        Đọc thẳng cache voice state của guild thay vì ``guild.me.voice``:
-        với discord.py-self, member của chính mình thường không có trong cache
-        ở server lớn (``guild.me`` là None) dù Discord đã báo bot vào voice.
+        Reads the guild's voice-state cache directly instead of ``guild.me.voice``:
+        with discord.py-self, your own member is often not in the cache on
+        large servers (``guild.me`` is None) even though Discord reported the bot in voice.
         """
         if guild is None or self.user is None:
             return None
@@ -616,7 +608,7 @@ class Bot(discord.Client):
         return voice
 
     def _current_voice_channel(self) -> discord.abc.GuildChannel | None:
-        """Tìm voice channel hiện tại của bot trong các guild đã tham gia."""
+        """Find the bot's current voice channel across the guilds it has joined."""
         for guild in self.guilds:
             voice = self.my_voice(guild)
             if voice is not None and voice.channel is not None:
@@ -624,7 +616,7 @@ class Bot(discord.Client):
         return None
 
     def to_dict(self) -> BotState:
-        """Trả toàn bộ state của bot theo schema dùng cho dashboard/API."""
+        """Return the bot's full state in the schema used by the dashboard/API."""
         voice_channel = self._current_voice_channel()
 
         is_mute = False
@@ -704,7 +696,7 @@ class Bot(discord.Client):
         return live
 
     def notify_state_change(self) -> None:
-        """Thông báo state mới cho callback (nếu có)."""
+        """Notify the callback of new state (if any)."""
         if self.on_state_change is not None:
             _invoke_callback(self.on_state_change, self.to_dict())
 
@@ -712,17 +704,17 @@ class Bot(discord.Client):
     # Discord events
     # ------------------------------------------------------------------
     async def on_ready(self) -> None:
-        """Sự kiện khi bot login thành công."""
+        """Event fired when the bot logs in successfully."""
         self.ready_at = time.time()
         self.error = None
         app_logger.info(
-            "Đã đăng nhập: %s (%s...)", self.user, self.token_str[:6]
+            "Logged in: %s (%s...)", self.user, self.token_str[:6]
         )
         await self.join_vc()
         self.notify_state_change()
 
     async def on_message(self, message: discord.Message) -> None:
-        """Đẩy tin nhắn DM / group DM (cả do chính bot gửi) lên dashboard."""
+        """Push DM / group DM messages (including the bot's own) to the dashboard."""
         if self.on_dm_event is None or not self._is_dm_channel(message.channel):
             return
         _invoke_callback(
@@ -740,7 +732,7 @@ class Bot(discord.Client):
         before: discord.VoiceState,
         after: discord.VoiceState,
     ) -> None:
-        """Theo dõi auto-room và cập nhật state cho dashboard."""
+        """Track auto-room and update state for the dashboard."""
         if self.user is None:
             return
         if member.id != self.user.id:
@@ -773,7 +765,7 @@ class Bot(discord.Client):
         ):
             self.moved_to_channel = after.channel.id
             app_logger.info(
-                "LEADER %s được move sang room: %s (%s)",
+                "LEADER %s was moved to a room: %s (%s)",
                 self.user,
                 after.channel.name,
                 after.channel.id,
@@ -781,17 +773,17 @@ class Bot(discord.Client):
 
         self.is_connected = after.channel is not None
         if after.channel is None and self.is_streaming:
-            # Rời voice thì stream cũng kết thúc
+            # Leaving voice also ends the stream
             self.is_streaming = False
         self.notify_state_change()
 
     # ------------------------------------------------------------------
-    # Hành động
+    # Actions
     # ------------------------------------------------------------------
     async def join_vc(self, channel_id: int | None = None) -> bool:
-        """Join voice channel, trả về True nếu thành công.
+        """Join the voice channel; returns True on success.
 
-        Nếu ``channel_id`` được truyền, cập nhật ``target_channel_id`` trước.
+        If ``channel_id`` is given, update ``target_channel_id`` first.
         """
         if channel_id is not None:
             self.target_channel_id = channel_id
@@ -801,18 +793,18 @@ class Bot(discord.Client):
             try:
                 channel = self.get_channel(self.target_channel_id)
                 if channel is None:
-                    # Thử fetch channel nếu không có trong cache
+                    # Try fetching the channel if it isn't cached
                     try:
                         channel = await self.fetch_channel(self.target_channel_id)
                     except Exception as exc:
                         app_logger.debug(
-                            "Không fetch được channel %s: %s",
+                            "Could not fetch channel %s: %s",
                             self.target_channel_id,
                             exc,
                         )
 
                 if channel is None:
-                    self.error = f"Không tìm thấy channel {self.target_channel_id}"
+                    self.error = f"Channel {self.target_channel_id} not found"
                     app_logger.error("%s (%s)", self.error, self.user)
                     self.notify_state_change()
                     return False
@@ -820,18 +812,18 @@ class Bot(discord.Client):
                 if not isinstance(
                     channel, (discord.VoiceChannel, discord.StageChannel)
                 ):
-                    self.error = f"ID {self.target_channel_id} không phải voice channel"
+                    self.error = f"ID {self.target_channel_id} is not a voice channel"
                     app_logger.warning("%s (%s)", self.error, self.user)
                     self.notify_state_change()
                     return False
 
                 guild = channel.guild
-                # Join bằng change_voice_state (nhẹ hơn, ít lỗi 4006 với selfbot)
+                # Join via change_voice_state (lighter, fewer 4006 errors with a selfbot)
                 await guild.change_voice_state(
                     channel=channel, self_mute=False, self_deaf=False
                 )
 
-                # Polling chờ state cập nhật (tối đa 10s)
+                # Poll for the state to update (up to 10s)
                 for _ in range(20):
                     await asyncio.sleep(0.5)
                     voice = self.my_voice(guild)
@@ -842,17 +834,17 @@ class Bot(discord.Client):
                     ):
                         self.is_connected = True
                         self.error = None
-                        app_logger.info("Đã vào %s | %s", channel.name, self.user)
+                        app_logger.info("Joined %s | %s", channel.name, self.user)
                         self.notify_state_change()
                         return True
 
                 app_logger.warning(
-                    "Đã gửi tín hiệu join nhưng state chưa cập nhật (%s)", self.user
+                    "Sent the join signal but state hasn't updated (%s)", self.user
                 )
             except Exception as exc:
                 self.error = str(exc)
                 app_logger.error(
-                    "Lỗi join VC (%s) lần %d/%d: %s",
+                    "Error joining VC (%s) attempt %d/%d: %s",
                     self.user,
                     attempt + 1,
                     max_retries,
@@ -869,9 +861,9 @@ class Bot(discord.Client):
         deaf: bool | None = None,
         video: bool | None = None,
     ) -> bool:
-        """Bật/tắt Mic/Deaf/Video trên voice channel bot đang hoạt động."""
+        """Toggle Mic/Deaf/Video on the voice channel the bot is active in."""
         try:
-            # Ưu tiên voice channel đang active (bot có thể đã bị move khỏi lobby)
+            # Prefer the active voice channel (the bot may have been moved out of the lobby)
             channel = self._current_voice_channel()
             if channel is None:
                 channel = self.get_channel(self.target_channel_id)
@@ -880,21 +872,21 @@ class Bot(discord.Client):
                     channel = await self.fetch_channel(self.target_channel_id)
                 except Exception as exc:
                     app_logger.debug(
-                        "Không fetch được channel %s: %s", self.target_channel_id, exc
+                        "Could not fetch channel %s: %s", self.target_channel_id, exc
                     )
 
             if channel is None:
-                self.error = f"Không tìm thấy channel {self.target_channel_id}"
-                app_logger.warning("%s (không thể toggle)", self.error)
+                self.error = f"Channel {self.target_channel_id} not found"
+                app_logger.warning("%s (cannot toggle)", self.error)
                 self.notify_state_change()
                 return False
 
             guild = channel.guild
             current = self.my_voice(guild)
             if current is None or current.channel is None:
-                self.error = "Chưa tham gia voice nên không thể toggle"
+                self.error = "Not in voice, so cannot toggle"
                 app_logger.warning(
-                    "%s đã ready nhưng chưa ở trong voice.", self.user
+                    "%s is ready but not in voice.", self.user
                 )
                 self.notify_state_change()
                 return False
@@ -911,7 +903,7 @@ class Bot(discord.Client):
             )
             self.error = None
             app_logger.info(
-                "Cập nhật %s: Mute=%s, Deaf=%s, Cam=%s",
+                "Updated %s: Mute=%s, Deaf=%s, Cam=%s",
                 self.user,
                 new_mute,
                 new_deaf,
@@ -921,20 +913,20 @@ class Bot(discord.Client):
             return True
         except Exception as exc:
             self.error = str(exc)
-            app_logger.error("Toggle thất bại cho %s: %s", self.user, exc)
+            app_logger.error("Toggle failed for %s: %s", self.user, exc)
             self.notify_state_change()
             return False
 
     async def start_stream(self) -> bool:
-        """Bật stream (Go Live) bằng gateway Opcode 18 (STREAM_CREATE)."""
+        """Enable streaming (Go Live) via gateway Opcode 18 (STREAM_CREATE)."""
         try:
             channel = self._current_voice_channel()
             if channel is None:
-                raise RuntimeError("Bot chưa tham gia voice channel")
+                raise RuntimeError("Bot is not in a voice channel")
 
             ws = self.ws
             if ws is None or getattr(ws, "closed", False):
-                raise RuntimeError("WebSocket chưa kết nối")
+                raise RuntimeError("WebSocket is not connected")
 
             guild = channel.guild
             await ws.send_as_json(
@@ -950,30 +942,30 @@ class Bot(discord.Client):
             )
             self.is_streaming = True
             self.error = None
-            app_logger.info("Đã bật stream cho %s tại %s", self.user, channel.name)
+            app_logger.info("Enabled stream for %s in %s", self.user, channel.name)
             self.notify_state_change()
             return True
         except Exception as exc:
             self.error = str(exc)
-            app_logger.error("Bật stream thất bại cho %s: %s", self.user, exc)
+            app_logger.error("Enabling the stream failed for %s: %s", self.user, exc)
             self.notify_state_change()
             return False
 
     async def stop_stream(self) -> bool:
-        """Tắt stream bằng gateway Opcode 19 (STREAM_DELETE)."""
+        """Disable the stream via gateway Opcode 19 (STREAM_DELETE)."""
         try:
             channel = self._current_voice_channel()
             if channel is None:
-                raise RuntimeError("Bot chưa tham gia voice channel")
+                raise RuntimeError("Bot is not in a voice channel")
 
             ws = self.ws
             if ws is None or getattr(ws, "closed", False):
-                raise RuntimeError("WebSocket chưa kết nối")
+                raise RuntimeError("WebSocket is not connected")
 
             guild = channel.guild
             user = self.user
             if user is None:
-                raise RuntimeError("Bot chưa đăng nhập")
+                raise RuntimeError("Bot is not logged in")
 
             await ws.send_as_json(
                 {
@@ -985,22 +977,22 @@ class Bot(discord.Client):
             )
             self.is_streaming = False
             self.error = None
-            app_logger.info("Đã tắt stream cho %s", self.user)
+            app_logger.info("Disabled the stream for %s", self.user)
             self.notify_state_change()
             return True
         except Exception as exc:
             self.error = str(exc)
-            app_logger.error("Tắt stream thất bại cho %s: %s", self.user, exc)
+            app_logger.error("Disabling the stream failed for %s: %s", self.user, exc)
             self.notify_state_change()
             return False
 
     async def _resolve_rename_guild(
         self, guild_id: int | None
     ) -> discord.Guild | None:
-        """Tìm guild để đổi nickname (nickname là theo từng server).
+        """Find the guild for a nickname change (nicknames are per-server).
 
-        Thứ tự: ``guild_id`` chỉ định → voice channel hiện tại → target
-        channel → guild đổi tên gần nhất → guild duy nhất bot đang ở.
+        Order: the given ``guild_id`` -> current voice channel -> target
+        channel -> most recently renamed guild -> the only guild the bot is in.
         """
         if guild_id:
             return self.get_guild(guild_id)
@@ -1013,7 +1005,7 @@ class Bot(discord.Client):
                 channel = await self.fetch_channel(self.target_channel_id)
             except Exception as exc:
                 app_logger.debug(
-                    "Không fetch được channel %s: %s", self.target_channel_id, exc
+                    "Could not fetch channel %s: %s", self.target_channel_id, exc
                 )
         guild = getattr(channel, "guild", None)
         if guild is not None:
@@ -1030,9 +1022,9 @@ class Bot(discord.Client):
         return None
 
     async def rename(self, new_nick: str | None, guild_id: int | None = None) -> bool:
-        """Đổi nickname; ``None`` hoặc ``"reset"`` để trả về tên mặc định.
+        """Change the nickname; ``None`` or ``"reset"`` restores the default name.
 
-        Không cần ở trong voice: truyền ``guild_id`` để chọn server.
+        No need to be in voice: pass ``guild_id`` to choose the server.
         """
         if new_nick is None or new_nick.lower() == "reset":
             target_nick: str | None = None
@@ -1043,9 +1035,9 @@ class Bot(discord.Client):
             guild = await self._resolve_rename_guild(guild_id)
             if guild is None:
                 self.error = (
-                    "Bot không ở trong server này"
+                    "The bot is not in this server"
                     if guild_id
-                    else "Không xác định được server — nhập Server ID để đổi tên"
+                    else "Could not determine the server - enter a Server ID to rename"
                 )
                 app_logger.warning("%s (%s)", self.error, self.user)
                 self.notify_state_change()
@@ -1053,7 +1045,7 @@ class Bot(discord.Client):
 
             me = guild.me
             if me is None:
-                self.error = "Không tìm thấy thành viên trong guild"
+                self.error = "Member not found in the guild"
                 app_logger.warning("%s (%s)", self.error, self.user)
                 self.notify_state_change()
                 return False
@@ -1062,40 +1054,40 @@ class Bot(discord.Client):
             self._last_rename_guild_id = guild.id
             self.error = None
             app_logger.info(
-                "Đã đổi tên %s → %s", self.user, target_nick or "(mặc định)"
+                "Renamed %s -> %s", self.user, target_nick or "(default)"
             )
             self.notify_state_change()
             return True
         except Exception as exc:
             self.error = str(exc)
-            app_logger.error("Đổi tên thất bại cho %s: %s", self.user, exc)
+            app_logger.error("Rename failed for %s: %s", self.user, exc)
             self.notify_state_change()
             return False
 
     async def send_message(self, channel_id: int, content: str) -> bool:
-        """Gửi tin nhắn tới text channel; trả True nếu thành công."""
+        """Send a message to a text channel; returns True on success."""
         try:
             channel = self.get_channel(channel_id)
             if channel is None:
                 channel = await self.fetch_channel(channel_id)
             await channel.send(content)
             self.error = None
-            app_logger.info("Đã gửi tin nhắn qua %s tới kênh %s", self.user, channel_id)
+            app_logger.info("Sent a message via %s to channel %s", self.user, channel_id)
             return True
         except Exception as exc:
             self.error = str(exc)
-            app_logger.error("Gửi tin nhắn qua %s thất bại: %s", self.user, exc)
+            app_logger.error("Sending a message via %s failed: %s", self.user, exc)
             self.notify_state_change()
             return False
 
     async def send_dm(self, user_id: int, content: str) -> bool:
-        """Gửi DM tới một user bằng ``fetch_user`` → ``create_dm`` → send.
+        """Send a DM to a user via ``fetch_user`` -> ``create_dm`` -> send.
 
-        Bỏ qua (False) nếu user đích chính là tài khoản của bot. Không bao giờ raise.
+        Skips (False) if the target user is the bot's own account. Never raises.
         """
         if self.user is not None and self.user.id == user_id:
-            self.error = "Không thể tự nhắn cho chính mình"
-            app_logger.info("Bỏ qua DM: %s là chính bot này", user_id)
+            self.error = "Cannot DM yourself"
+            app_logger.info("Skipping DM: %s is this bot itself", user_id)
             return False
         try:
             user = await self.fetch_user(user_id)
@@ -1106,32 +1098,32 @@ class Bot(discord.Client):
                 dm_channel = await self.create_dm(user)
             await dm_channel.send(content)
             self.error = None
-            app_logger.info("Đã gửi DM tới user %s qua %s", user_id, self.user)
+            app_logger.info("Sent a DM to user %s via %s", user_id, self.user)
             return True
         except Exception as exc:
             self.error = str(exc)
-            app_logger.warning("Gửi DM tới user %s qua %s thất bại: %s", user_id, self.user, exc)
+            app_logger.warning("Sending a DM to user %s via %s failed: %s", user_id, self.user, exc)
             self.notify_state_change()
             return False
 
     # ------------------------------------------------------------------
-    # Phát âm thanh vào voice
+    # Audio playback into voice
     # ------------------------------------------------------------------
     @property
     def is_playing(self) -> bool:
-        """Bot có đang phát âm thanh vào voice channel hay không."""
+        """Whether the bot is playing audio into the voice channel."""
         vc = self.vc
         return bool(vc is not None and vc.is_connected() and vc.is_playing())
 
     async def _ensure_voice_client(self) -> discord.VoiceClient:
-        """Mở kết nối voice đầy đủ (UDP) cho channel bot đang ở để phát audio.
+        """Open a full voice connection (UDP) for the bot's channel to play audio.
 
-        Bot vào voice bằng ``change_voice_state`` (chỉ gateway), nên cần
-        ``channel.connect()`` để có VoiceClient (thoát ra rồi vào lại).
+        The bot joins voice via ``change_voice_state`` (gateway only), so it needs
+        ``channel.connect()`` to get a VoiceClient (leave, then rejoin).
         """
         channel = self._current_voice_channel()
         if channel is None:
-            raise RuntimeError("Bot chưa tham gia voice channel")
+            raise RuntimeError("Bot is not in a voice channel")
         guild = channel.guild
 
         existing = guild.voice_client
@@ -1147,11 +1139,11 @@ class Bot(discord.Client):
         my_voice = self.my_voice(guild)
         self_deaf = bool(my_voice.self_deaf) if my_voice is not None else False
         if my_voice is not None and my_voice.self_mute:
-            app_logger.info("Bỏ mute %s để phát âm thanh.", self.user)
+            app_logger.info("Unmuting %s to play audio.", self.user)
 
-        # Bot đang ở channel qua change_voice_state (chỉ gateway); Discord
-        # không gửi VOICE_SERVER_UPDATE khi join lại đúng channel đó, nên
-        # thoát ra trước rồi mới connect để tránh chờ timeout vô ích.
+        # The bot is in the channel via change_voice_state (gateway only); Discord
+        # doesn't send VOICE_SERVER_UPDATE when rejoining the same channel, so
+        # leave first, then connect, to avoid waiting pointlessly for a timeout.
         with contextlib.suppress(Exception):
             await guild.change_voice_state(channel=None)
         await asyncio.sleep(0.5)
@@ -1162,9 +1154,9 @@ class Bot(discord.Client):
         return vc
 
     async def play_audio(self, path: str | Path, volume: float = 1.0) -> bool:
-        """Phát file âm thanh (mọi định dạng ffmpeg đọc được) vào voice channel."""
+        """Play an audio file (any format ffmpeg can read) into the voice channel."""
         if shutil.which(FFMPEG_EXECUTABLE) is None:
-            self.error = "Chưa cài ffmpeg (cần để phát âm thanh)"
+            self.error = "ffmpeg is not installed (needed to play audio)"
             app_logger.error("%s", self.error)
             self.notify_state_change()
             return False
@@ -1186,7 +1178,7 @@ class Bot(discord.Client):
 
             def _after(exc: Exception | None) -> None:
                 if exc is not None:
-                    app_logger.warning("Lỗi khi phát âm thanh (%s): %s", self.user, exc)
+                    app_logger.warning("Error playing audio (%s): %s", self.user, exc)
                 with contextlib.suppress(RuntimeError):
                     loop.call_soon_threadsafe(self.notify_state_change)
 
@@ -1194,22 +1186,22 @@ class Bot(discord.Client):
             loop.create_task(self._log_voice_diagnostics(vc))
             self.error = None
             app_logger.info(
-                "Đang phát %s | %s @ %s", Path(path).name, self.user, vc.channel
+                "Playing %s | %s @ %s", Path(path).name, self.user, vc.channel
             )
             self.notify_state_change()
             return True
         except Exception as exc:
             reason = str(exc) or type(exc).__name__
-            self.error = f"Phát âm thanh thất bại: {reason}"
-            app_logger.error("Phát âm thanh thất bại cho %s: %s", self.user, reason)
+            self.error = f"Playing audio failed: {reason}"
+            app_logger.error("Playing audio failed for %s: %s", self.user, reason)
             self.notify_state_change()
             return False
 
     async def _wait_for_dave(self, vc: discord.VoiceClient, timeout: float = 15.0) -> None:
-        """Chờ phiên mã hoá E2EE (DAVE) sẵn sàng trước khi gửi audio.
+        """Wait for the E2EE (DAVE) session to be ready before sending audio.
 
-        Discord bắt buộc E2EE cho voice; frame gửi trước khi DAVE sẵn sàng
-        bị client khác bỏ qua (nghe im lặng). Raise khi quá ``timeout``.
+        Discord requires E2EE for voice; frames sent before DAVE is ready are
+        ignored by other clients (heard as silence). Raises past ``timeout``.
         """
         conn = getattr(vc, "_connection", None)
         if conn is None or not getattr(conn, "dave_protocol_version", 0):
@@ -1223,23 +1215,23 @@ class Bot(discord.Client):
             status = getattr(dave, "status", None)
             if now - started > timeout:
                 raise RuntimeError(
-                    f"Mã hoá voice E2EE (DAVE) chưa sẵn sàng sau {timeout:.0f}s "
+                    f"Voice E2EE (DAVE) not ready after {timeout:.0f}s "
                     f"(status={status}, version={conn.dave_protocol_version})"
                 )
             if now >= next_log:
                 app_logger.info(
-                    "Đang chờ E2EE (DAVE) cho %s... status=%s", self.user, status
+                    "Waiting for E2EE (DAVE) for %s... status=%s", self.user, status
                 )
                 next_log = now + 3.0
             await asyncio.sleep(0.1)
         app_logger.info(
-            "E2EE (DAVE) sẵn sàng cho %s sau %.1fs",
+            "E2EE (DAVE) ready for %s after %.1fs",
             self.user,
             loop.time() - started,
         )
 
     async def _log_voice_diagnostics(self, vc: discord.VoiceClient) -> None:
-        """Ghi trạng thái kết nối voice ~2s sau khi phát để chẩn đoán lỗi không nghe thấy."""
+        """Log the voice connection status ~2s after playback to diagnose no-audio issues."""
         start_seq = getattr(vc, "sequence", 0)
         await asyncio.sleep(2.0)
         conn = getattr(vc, "_connection", None)
@@ -1259,17 +1251,17 @@ class Bot(discord.Client):
         )
 
     def stop_audio(self) -> bool:
-        """Dừng âm thanh đang phát (vẫn ở lại voice channel)."""
+        """Stop the audio that is playing (stays in the voice channel)."""
         vc = self.vc
         if vc is None or not vc.is_connected() or not (vc.is_playing() or vc.is_paused()):
             return False
         vc.stop()
-        app_logger.info("Đã dừng phát âm thanh: %s", self.user)
+        app_logger.info("Stopped playing audio: %s", self.user)
         self.notify_state_change()
         return True
 
     # ------------------------------------------------------------------
-    # Hộp thư DM (đọc hội thoại, lịch sử, trả lời)
+    # DM inbox (read conversations, history, reply)
     # ------------------------------------------------------------------
     @staticmethod
     def _is_dm_channel(channel: Any) -> bool:
@@ -1332,7 +1324,7 @@ class Bot(discord.Client):
         }
 
     def list_dm_channels(self) -> list[dict[str, Any]]:
-        """Các hội thoại DM / group DM, mới nhất trước."""
+        """DM / group DM conversations, newest first."""
         channels = [c for c in self.private_channels if self._is_dm_channel(c)]
         infos = [self._dm_channel_info(c) for c in channels]
         infos.sort(key=lambda info: int(info["last_message_id"] or 0), reverse=True)
@@ -1343,13 +1335,13 @@ class Bot(discord.Client):
         if channel is None:
             channel = await self.fetch_channel(channel_id)
         if not self._is_dm_channel(channel):
-            raise ValueError("Không phải kênh DM")
+            raise ValueError("Not a DM channel")
         return channel
 
     async def dm_history(
         self, channel_id: int, before: int | None = None, limit: int = 50
     ) -> dict[str, Any]:
-        """Lịch sử một hội thoại DM (cũ → mới), ``before`` để tải thêm tin cũ hơn."""
+        """History of one DM conversation (old -> new); ``before`` loads older messages."""
         channel = await self._get_dm_channel(channel_id)
         kwargs: dict[str, Any] = {"limit": max(1, min(limit, 100))}
         if before:
@@ -1363,14 +1355,14 @@ class Bot(discord.Client):
         }
 
     async def send_in_dm_channel(self, channel_id: int, content: str) -> dict[str, Any]:
-        """Trả lời trong một hội thoại DM có sẵn; trả tin nhắn đã gửi."""
+        """Reply within an existing DM conversation; returns the sent message."""
         channel = await self._get_dm_channel(channel_id)
         message = await channel.send(content)
-        app_logger.info("Đã gửi DM trong hội thoại %s qua %s", channel_id, self.user)
+        app_logger.info("Sent a DM in conversation %s via %s", channel_id, self.user)
         return self._message_info(message)
 
     # ------------------------------------------------------------------
-    # Soundboard (Discord tự phát âm thanh, bot không cần stream audio)
+    # Soundboard (Discord plays the sound itself; the bot doesn't stream audio)
     # ------------------------------------------------------------------
     @staticmethod
     def _sound_info(sound: dict[str, Any], guild_id: int | None) -> dict[str, Any]:
@@ -1384,7 +1376,7 @@ class Bot(discord.Client):
         }
 
     async def fetch_soundboard_sounds(self) -> dict[str, Any]:
-        """Âm thanh mặc định của Discord + âm thanh riêng của server bot đang ở."""
+        """Discord's default sounds + the server's own sounds for the bot's guild."""
         from discord.http import Route
 
         defaults = await self.http.request(Route("GET", "/soundboard-default-sounds"))
@@ -1399,7 +1391,7 @@ class Bot(discord.Client):
                 items = data.get("items", []) if isinstance(data, dict) else (data or [])
                 guild_sounds = [self._sound_info(sound, guild.id) for sound in items]
             except Exception as exc:
-                app_logger.warning("Không lấy được soundboard của server %s: %s", guild, exc)
+                app_logger.warning("Could not fetch the soundboard for server %s: %s", guild, exc)
         return {
             "guild_id": str(guild.id) if guild is not None else None,
             "guild_name": getattr(guild, "name", None),
@@ -1408,12 +1400,12 @@ class Bot(discord.Client):
         }
 
     async def play_soundboard(self, sound_id: int | str, source_guild_id: int | str | None) -> bool:
-        """Phát một âm thanh soundboard trong voice channel bot đang ở."""
+        """Play one soundboard sound in the bot's voice channel."""
         from discord.http import Route
 
         channel = self._current_voice_channel()
         if channel is None:
-            self.error = "Bot chưa ở trong voice channel"
+            self.error = "Bot is not in a voice channel"
             self.notify_state_change()
             return False
         payload: dict[str, Any] = {"sound_id": str(sound_id)}
@@ -1424,11 +1416,11 @@ class Bot(discord.Client):
             try:
                 await self.http.request(route, json=payload)
             except discord.HTTPException:
-                # Discord không cho dùng soundboard khi đang tự mute/deaf: bỏ rồi thử lại.
+                # Discord disallows the soundboard while self-muted/deafened: clear it and retry.
                 voice = self.my_voice(channel.guild)
                 if voice is None or not (voice.self_mute or voice.self_deaf):
                     raise
-                app_logger.info("Bỏ mute/deaf %s để dùng soundboard.", self.user)
+                app_logger.info("Un-muting/deafening %s to use the soundboard.", self.user)
                 await channel.guild.change_voice_state(
                     channel=channel, self_mute=False, self_deaf=False, self_video=voice.self_video
                 )
@@ -1439,41 +1431,41 @@ class Bot(discord.Client):
         except discord.HTTPException as exc:
             reason = getattr(exc, "text", "") or str(exc)
             self.error = f"Soundboard: {reason}"
-            app_logger.warning("Soundboard thất bại cho %s: %s", self.user, reason)
+            app_logger.warning("Soundboard failed for %s: %s", self.user, reason)
             self.notify_state_change()
             return False
         except Exception as exc:
             self.error = f"Soundboard: {exc}"
-            app_logger.warning("Soundboard thất bại cho %s: %s", self.user, exc)
+            app_logger.warning("Soundboard failed for %s: %s", self.user, exc)
             self.notify_state_change()
             return False
 
 
 class BotManager:
-    """Quản lý tập trung các bot cho web dashboard."""
+    """Centralized bot management for the web dashboard."""
 
     def __init__(self, tokens_file: str = "tokens.txt") -> None:
         self.bots: list[Bot] = []
         self.tokens: list[str] = []
-        self.channel_ids: list[int] = []  # Hỗ trợ nhiều channel
+        self.channel_ids: list[int] = []  # supports multiple channels
         self.tokens_file: str = tokens_file
         self.auto_filter_tokens: bool = True
-        # Health song song (aligned) với self.tokens: status từng token +
-        # thời điểm kiểm tra gần nhất của token đó.
+        # Health aligned with self.tokens: each token's status +
+        # the time it was last checked.
         self.token_health: list[dict[str, Any]] = []
         self.tokens_last_checked_at: float | None = None
-        # Số token invalid đã loại ở lần lọc gần nhất; vẫn tính vào
-        # tokens_health.invalid/total cho tới khi danh sách token đổi
-        # qua load/save thông thường (xem get_tokens_health_summary).
+        # Invalid tokens removed in the last filter; still counted in
+        # tokens_health.invalid/total until the token list changes
+        # via a normal load/save (see get_tokens_health_summary).
         self._invalid_removed_last_filter: int = 0
         self._filtering: bool = False
-        self._starting: bool = False  # chống START trùng lặp (kể cả lúc đang lọc preflight)
+        self._starting: bool = False  # prevent duplicate START (even during preflight filtering)
         self.state_listeners: list[StateListener] = []
         self.dm_listeners: list[Callable[[dict[str, Any]], Any]] = []
         self.active_mode: str = "idle"  # "idle" / "normal" / "auto_room"
-        # Soundboard lặp N lần (chạy nền, dừng được từ dashboard).
+        # Soundboard looped N times (runs in the background, stoppable from the dashboard).
         self._soundboard_task: asyncio.Task | None = None
-        # Danh sách phát nhiều file: phát lần lượt, file sau khi file trước xong.
+        # Playlist of several files: played one after another, each after the previous finishes.
         self._playlist_task: asyncio.Task | None = None
         self.playlist: dict[str, Any] | None = None
         self.soundboard_progress: dict[str, Any] = {"running": False, "done": 0, "total": 0}
@@ -1483,12 +1475,12 @@ class BotManager:
     # Listeners
     # ------------------------------------------------------------------
     def add_state_listener(self, callback: StateListener) -> None:
-        """Đăng ký callback nhận state dict mỗi khi có bot thay đổi."""
+        """Register a callback that receives a state dict whenever a bot changes."""
         if callback not in self.state_listeners:
             self.state_listeners.append(callback)
 
     def remove_state_listener(self, callback: StateListener) -> None:
-        """Gỡ callback đã đăng ký."""
+        """Remove a registered callback."""
         if callback in self.state_listeners:
             self.state_listeners.remove(callback)
 
@@ -1505,14 +1497,14 @@ class BotManager:
             _invoke_callback(listener, event)
 
     def _dispatch_state(self, state: BotState) -> None:
-        """Chuyển state của bot tới toàn bộ listener."""
+        """Dispatch a bot's state to all listeners."""
         for listener in list(self.state_listeners):
             _invoke_callback(listener, state)
 
     def _create_bot(
         self, token: str, channel_id: int, is_leader: bool = False
     ) -> Bot:
-        """Tạo bot, gắn callback state và thêm vào danh sách quản lý."""
+        """Create a bot, attach the state callback and add it to the managed list."""
         bot = Bot(token, channel_id)
         bot.is_leader = is_leader
         bot.on_state_change = self._dispatch_state
@@ -1521,7 +1513,7 @@ class BotManager:
         return bot
 
     def _find_bot(self, bot_id: int | str) -> Bot | None:
-        """Tìm bot theo ID duy nhất (user ID/hash token), token đầy đủ hoặc token đã che."""
+        """Find a bot by unique ID (user ID/token hash), full token or masked token."""
         key = str(bot_id)
         for bot in self.bots:
             if key == bot.bot_id or key == bot.token_str or key == bot.token_masked:
@@ -1532,10 +1524,10 @@ class BotManager:
     # Token
     # ------------------------------------------------------------------
     def load_tokens(self, filepath: str | None = None) -> None:
-        """Đọc token từ file; thiếu file thì log lỗi và để danh sách rỗng."""
+        """Load tokens from file; if missing, log an error and leave the list empty."""
         path = _resolve_tokens_path(filepath or self.tokens_file)
         if not path.exists():
-            app_logger.error("Không tìm thấy file token: %s", path)
+            app_logger.error("Token file not found: %s", path)
             self.tokens = []
             self.token_health = []
             self.tokens_last_checked_at = None
@@ -1544,36 +1536,36 @@ class BotManager:
 
         lines = path.read_text(encoding="utf-8").splitlines()
         raw_tokens = [line.strip() for line in lines if line.strip()]
-        # Khử trùng giữ nguyên thứ tự: token trùng sẽ start đôi nếu không lọc.
+        # Dedupe keeping order: a duplicate token would start twice if not filtered.
         self.tokens = list(dict.fromkeys(raw_tokens))
         if len(self.tokens) != len(raw_tokens):
             app_logger.warning(
-                "File token có %d dòng trùng; đã khử còn %d token duy nhất.",
+                "The token file has %d duplicate lines; deduped to %d unique tokens.",
                 len(raw_tokens) - len(self.tokens),
                 len(self.tokens),
             )
         self.token_health = [_unchecked_health_entry() for _ in self.tokens]
         self.tokens_last_checked_at = None
         self._invalid_removed_last_filter = 0
-        app_logger.info("Đã nạp %d token từ %s", len(self.tokens), path)
+        app_logger.info("Loaded %d tokens from %s", len(self.tokens), path)
 
     def _write_tokens_file(self, cleaned: list[str]) -> None:
-        """Ghi danh sách token (đã clean) nguyên tử, giữ nguyên backup ``.bak``.
+        """Write the (cleaned) token list atomically, keeping a ``.bak`` backup.
 
-        Thứ tự: tạo ``.bak`` trước, rồi ghi file tạm cùng thư mục và
-        ``os.replace`` đè lên file gốc — ghi dở dang không thể làm hỏng
-        danh sách token hiện tại.
+        Order: create ``.bak`` first, then write a temp file in the same folder and
+        ``os.replace`` over the original - a partial write can't corrupt the
+        current token list.
         """
         path = _resolve_tokens_path(self.tokens_file)
         path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Sao lưu nội dung cũ trước khi ghi đè để tránh mất dữ liệu
+        # Back up the old content before overwriting to avoid data loss
         if path.exists():
             backup = path.with_name(path.name + ".bak")
             try:
                 shutil.copy2(path, backup)
             except OSError as exc:
-                app_logger.warning("Không tạo được backup %s: %s", backup, exc)
+                app_logger.warning("Could not create backup %s: %s", backup, exc)
 
         content = "\n".join(cleaned)
         if content:
@@ -1582,7 +1574,7 @@ class BotManager:
         try:
             with temp_path.open("w", encoding="utf-8", newline="") as handle:
                 handle.write(content)
-            # File token là secret: khóa quyền 0o600 trước khi thay thế.
+            # The token file is a secret: lock it to 0o600 before replacing.
             with contextlib.suppress(OSError):
                 os.chmod(temp_path, 0o600)
             os.replace(temp_path, path)
@@ -1592,15 +1584,15 @@ class BotManager:
             temp_path.unlink(missing_ok=True)
             raise
         self.tokens = list(cleaned)
-        app_logger.info("Đã lưu %d token vào %s", len(cleaned), path)
+        app_logger.info("Saved %d tokens to %s", len(cleaned), path)
 
     def save_tokens(self, tokens: list[str]) -> None:
-        """Ghi danh sách token vào file và cập nhật bộ nhớ (khử trùng, giữ thứ tự)."""
+        """Write the token list to file and update memory (deduped, order kept)."""
         cleaned = list(
             dict.fromkeys(token.strip() for token in tokens if token.strip())
         )
 
-        # Giữ health của token đã kiểm tra nếu token còn trong danh sách mới.
+        # Keep the health of checked tokens if they remain in the new list.
         previous: dict[str, dict[str, Any]] = {}
         for old_token, entry in zip(self.tokens, self.token_health):
             previous.setdefault(old_token, dict(entry))
@@ -1619,9 +1611,9 @@ class BotManager:
         self.tokens_last_checked_at = max(checked_times) if checked_times else None
 
     def _append_dead_tokens(self, dead_tokens: list[str]) -> int:
-        """Thêm token invalid vào ``dead_tokens.txt`` cạnh file token, khử trùng.
+        """Append invalid tokens to ``dead_tokens.txt`` next to the token file, deduped.
 
-        Trả về số token thực sự được thêm (chưa có sẵn trong file).
+        Returns how many tokens were actually added (not already in the file).
         """
         if not dead_tokens:
             return 0
@@ -1652,23 +1644,23 @@ class BotManager:
         with contextlib.suppress(OSError):
             os.chmod(path, 0o600)
         app_logger.info(
-            "Đã thêm %d token hết hạn vào %s", len(fresh), path
+            "Added %d expired tokens to %s", len(fresh), path
         )
         return len(fresh)
 
     @property
     def is_filtering(self) -> bool:
-        """True khi một đợt lọc token đang chạy."""
+        """True while a token-filter pass is running."""
         return self._filtering
 
     def get_tokens_health_summary(self) -> dict[str, Any]:
-        """Tổng hợp health cho ``/api/status`` (chỉ thêm field, không đổi field cũ).
+        """Aggregate health for ``/api/status`` (only adds fields, keeps old ones).
 
-        ``invalid`` gồm cả token invalid đã bị loại ở đợt lọc gần nhất
-        (bảo toàn thông tin "đã tìm thấy bao nhiêu token chết"); vì vậy
-        ``total = len(tokens) + invalid_removed_last_filter`` và tổng
-        các nhóm luôn bằng ``total``. Đổi danh sách token qua
-        load/save thông thường sẽ reset phần này.
+        ``invalid`` includes invalid tokens removed in the last filter pass
+        (preserving "how many dead tokens were found"); so
+        ``total = len(tokens) + invalid_removed_last_filter`` and the group
+        sums always equal ``total``. Changing the token list via a normal
+        load/save resets this part.
         """
         entries = list(self.token_health[: len(self.tokens)])
         while len(entries) < len(self.tokens):
@@ -1696,12 +1688,12 @@ class BotManager:
     async def _check_token_status(
         self, session: aiohttp.ClientSession, token: str, semaphore: asyncio.Semaphore
     ) -> str:
-        """Kiểm tra một token: 200=valid, 401=invalid, 403=locked, còn lại=unknown.
+        """Check one token: 200=valid, 401=invalid, 403=locked, else=unknown.
 
-        Locked (bị khóa/xác minh) được giữ trong file nhưng loại khỏi
-        lần launch này. Unknown (429/timeout/mạng/HTTP khác) luôn giữ
-        và vẫn launch (fail-open), không bao giờ xóa token vì lý do
-        không chắc chắn.
+        Locked (banned/verification) is kept in the file but excluded from
+        this launch. Unknown (429/timeout/network/other HTTP) is always kept
+        and still launched (fail-open); a token is never deleted for an
+        uncertain reason.
         """
         async with semaphore:
             try:
@@ -1718,43 +1710,43 @@ class BotManager:
                         return "invalid"
                     if response.status == 403:
                         app_logger.debug(
-                            "Token %s... bị khóa (403); giữ trong file, loại khỏi launch",
+                            "Token %s... is locked (403); kept in the file, excluded from launch",
                             token[:6],
                         )
                         return "locked"
                     app_logger.debug(
-                        "Token %s... trả HTTP %d khi kiểm tra; giữ lại (unknown)",
+                        "Token %s... returned HTTP %d on check; kept (unknown)",
                         token[:6],
                         response.status,
                     )
                     return "unknown"
             except Exception as exc:
                 app_logger.debug(
-                    "Không kiểm tra được token %s... (%s); giữ lại (unknown)",
+                    "Could not check token %s... (%s); kept (unknown)",
                     token[:6],
                     exc,
                 )
                 return "unknown"
 
     async def filter_tokens(self) -> dict[str, Any]:
-        """Kiểm tra toàn bộ token đang nạp và loại token invalid (HTTP 401).
+        """Check all loaded tokens and remove invalid ones (HTTP 401).
 
-        Token valid/locked/unknown được giữ nguyên thứ tự trong file;
-        token invalid được append (khử trùng) vào ``dead_tokens.txt``
-        và xóa khỏi file token qua ``_write_tokens_file`` (backup
-        ``.bak`` trước, ghi nguyên tử). Locked ở lại trong file nhưng
-        bị loại khỏi launch (xem ``_launchable_tokens``).
-        Trả payload đúng contract cho ``POST /api/tokens/filter``
-        (thêm field cộng ``locked``).
+        Valid/locked/unknown tokens keep their order in the file;
+        invalid tokens are appended (deduped) to ``dead_tokens.txt``
+        and removed from the token file via ``_write_tokens_file`` (``.bak``
+        backup first, atomic write). Locked stays in the file but is
+        excluded from launch (see ``_launchable_tokens``).
+        Returns the payload per the ``POST /api/tokens/filter`` contract
+        (adds a ``locked`` field).
         """
         if self._filtering:
-            raise RuntimeError("Đang lọc token, vui lòng chờ đợt lọc kết thúc")
+            raise RuntimeError("Filtering tokens, please wait for it to finish")
 
         self._filtering = True
         try:
             snapshot = list(self.tokens)
             total = len(snapshot)
-            app_logger.info("Bắt đầu lọc %d token...", total)
+            app_logger.info("Started filtering %d tokens...", total)
             semaphore = asyncio.Semaphore(TOKEN_CHECK_CONCURRENCY)
             done = 0
 
@@ -1800,7 +1792,7 @@ class BotManager:
                 self._append_dead_tokens(invalid_tokens)
                 self._write_tokens_file(remaining)
 
-            # Health của token còn lại aligned với danh sách active mới.
+            # The remaining tokens' health is aligned with the new active list.
             self.token_health = [
                 {"status": status, "last_checked_at": checked_at}
                 for status in statuses
@@ -1814,8 +1806,8 @@ class BotManager:
                 for index, (token, status) in enumerate(zip(snapshot, statuses))
             ]
             app_logger.info(
-                "Lọc token xong: %d valid, %d invalid (đã xóa), %d locked "
-                "(giữ file, loại khỏi launch), %d unknown, còn lại %d token",
+                "Token filtering done: %d valid, %d invalid (removed), %d locked "
+                "(kept in file, excluded from launch), %d unknown, %d tokens left",
                 valid,
                 invalid,
                 locked,
@@ -1835,27 +1827,27 @@ class BotManager:
             self._filtering = False
 
     async def _maybe_auto_filter(self) -> None:
-        """Lọc token trước khi start nếu AUTO_FILTER_TOKENS đang bật."""
+        """Filter tokens before start if AUTO_FILTER_TOKENS is on."""
         if not self.auto_filter_tokens:
             return
         if not self.tokens:
             return
         app_logger.info(
-            "AUTO_FILTER_TOKENS bật: lọc token hết hạn trước khi khởi động..."
+            "AUTO_FILTER_TOKENS on: filtering expired tokens before startup..."
         )
         try:
             await self.filter_tokens()
         except Exception as exc:
             app_logger.warning(
-                "Tự động lọc token thất bại (%s); khởi động với danh sách hiện tại",
+                "Auto token filtering failed (%s); starting with the current list",
                 exc,
             )
 
     def _launchable_tokens(self) -> list[str]:
-        """Token được phép launch lần này: mọi token trừ locked (403).
+        """Tokens allowed to launch this time: all except locked (403).
 
-        Dựa trên health aligned với ``self.tokens``; token chưa kiểm
-        tra (unchecked) và unknown (fail-open) đều được launch.
+        Based on health aligned with ``self.tokens``; unchecked and unknown
+        (fail-open) tokens are all launched.
         """
         launchable: list[str] = []
         locked_count = 0
@@ -1869,7 +1861,7 @@ class BotManager:
             launchable.append(token)
         if locked_count:
             app_logger.info(
-                "Loại %d token locked (403) khỏi lần launch này (vẫn giữ trong file)",
+                "Excluding %d locked (403) tokens from this launch (still kept in the file)",
                 locked_count,
             )
         return launchable
@@ -1881,7 +1873,7 @@ class BotManager:
         delay: float = 5.0,
         first_index: int = 0,
     ) -> int:
-        """Tạo bot cho ``tokens`` chia round-robin vào ``channel_ids``; trả số bot đã tạo."""
+        """Create bots for ``tokens`` split round-robin across ``channel_ids``; returns the count."""
         launched = 0
         for offset, token in enumerate(tokens):
             if len(token) < 5:
@@ -1894,7 +1886,7 @@ class BotManager:
             asyncio.create_task(self.safe_start_bot(bot, token))
             if offset < len(tokens) - 1 and delay > 0:
                 app_logger.info(
-                    "Chờ %.1fs trước lần login tiếp theo... (%d/%d)",
+                    "Waiting %.1fs before the next login... (%d/%d)",
                     delay,
                     index + 1,
                     first_index + len(tokens),
@@ -1903,16 +1895,16 @@ class BotManager:
         return launched
 
     # ------------------------------------------------------------------
-    # Khởi động
+    # Startup
     # ------------------------------------------------------------------
     async def safe_start_bot(self, bot: Bot, token: str) -> None:
-        """Wrapper chạy bot an toàn, bắt lỗi login và cập nhật state.
+        """Wrapper that runs a bot safely, catching login errors and updating state.
 
-        ``bot.start()`` cũ tương đương ``login() + connect()``. Ở đây:
-        ``login()`` (HTTP) timeout ``LOGIN_TIMEOUT_SECONDS``; sau đó
-        chờ bot ready tối đa ``READY_TIMEOUT_SECONDS`` (120s) — quá hạn
-        thì đánh dấu error và đóng bot này, fleet vẫn tiếp tục. Khi đã
-        ready, vòng ``connect()`` chạy dài hạn như trước.
+        The old ``bot.start()`` equals ``login() + connect()``. Here:
+        ``login()`` (HTTP) times out at ``LOGIN_TIMEOUT_SECONDS``; then
+        wait for the bot to be ready up to ``READY_TIMEOUT_SECONDS`` (120s) - past that
+        mark it errored and close this bot, the fleet continues. Once
+        ready, the ``connect()`` loop runs long-term as before.
         """
         connect_task: asyncio.Task[Any] | None = None
         ready_task: asyncio.Task[Any] | None = None
@@ -1929,18 +1921,18 @@ class BotManager:
                 ready_task.result()
                 await connect_task
             elif connect_task in done:
-                # Mất kết nối/rớt trước khi ready: hủy task chờ ready rồi
-                # nổi lỗi của connect_task ra các handler bên dưới.
+                # Disconnected/dropped before ready: cancel the ready-wait task then
+                # surface the connect_task's error to the handlers below.
                 ready_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await ready_task
                 connect_task.result()
             else:
                 bot.error = (
-                    f"Bot chưa ready sau {READY_TIMEOUT_SECONDS:.0f}s, bỏ qua token này"
+                    f"Bot not ready after {READY_TIMEOUT_SECONDS:.0f}s, skipping this token"
                 )
                 app_logger.error(
-                    "Ready timeout token %s... sau %.0fs; bỏ qua bot này, fleet tiếp tục.",
+                    "Ready timeout for token %s... after %.0fs; skipping this bot, fleet continues.",
                     token[:6],
                     READY_TIMEOUT_SECONDS,
                 )
@@ -1953,14 +1945,14 @@ class BotManager:
                 with contextlib.suppress(Exception):
                     await bot.close()
         except discord.LoginFailure:
-            bot.error = "Token không hợp lệ hoặc đã hết hạn"
+            bot.error = "Token is invalid or expired"
             app_logger.error(
-                "Đăng nhập thất bại: token %s... không hợp lệ.", token[:6]
+                "Login failed: token %s... is invalid.", token[:6]
             )
         except asyncio.TimeoutError:
-            bot.error = f"Login quá {LOGIN_TIMEOUT_SECONDS:.0f}s, bỏ qua token này"
+            bot.error = f"Login took over {LOGIN_TIMEOUT_SECONDS:.0f}s, skipping this token"
             app_logger.error(
-                "Login timeout token %s... sau %.0fs; bỏ qua bot này.",
+                "Login timeout for token %s... after %.0fs; skipping this bot.",
                 token[:6],
                 LOGIN_TIMEOUT_SECONDS,
             )
@@ -1973,21 +1965,21 @@ class BotManager:
             raise
         except Exception as exc:
             bot.error = str(exc)
-            app_logger.exception("Lỗi khi chạy bot %s...: %s", token[:6], exc)
+            app_logger.exception("Error running bot %s...: %s", token[:6], exc)
         finally:
             bot.notify_state_change()
 
     async def start_normal(
         self, channel_ids: list[int] | None = None, delay: float = 5.0
     ) -> None:
-        """Chế độ thường: chia đều bot vào các voice channel (round-robin).
+        """Normal mode: split bots evenly across the voice channels (round-robin).
 
-        Bỏ qua nếu đã có bot active hoặc một START khác đang chạy
-        (chống trùng bot khi gọi START hai lần).
+        Skipped if bots are already active or another START is running
+        (prevents duplicate bots when START is called twice).
         """
         if self.bots or self._starting:
             app_logger.warning(
-                "Bỏ qua START: bot đã active hoặc đang khởi động (stop trước khi start lại)."
+                "Skipping START: bots are already active or starting (stop before starting again)."
             )
             return
         self._starting = True
@@ -1999,22 +1991,22 @@ class BotManager:
     async def _start_normal_impl(
         self, channel_ids: list[int] | None = None, delay: float = 5.0
     ) -> None:
-        """Thân của ``start_normal`` (đã qua guard chống trùng lặp)."""
+        """Body of ``start_normal`` (past the duplicate guard)."""
         if channel_ids:
             self.channel_ids = list(channel_ids)
 
         if not self.channel_ids:
-            app_logger.error("Chưa cấu hình voice channel nào để khởi động.")
+            app_logger.error("No voice channel configured to start.")
             return
         if not self.tokens:
-            app_logger.error("Chưa có token nào; hãy gọi load_tokens() trước.")
+            app_logger.error("No tokens yet; call load_tokens() first.")
             return
 
         await self._maybe_auto_filter()
         launch_tokens = self._launchable_tokens()
         if not launch_tokens:
             app_logger.error(
-                "Không còn token nào để launch sau khi lọc/loại locked; không khởi động."
+                "No tokens left to launch after filtering/removing locked; not starting."
             )
             return
 
@@ -2027,13 +2019,13 @@ class BotManager:
     async def start_auto_room(
         self, lobby_id: int, leader_count: int = 5, delay: float = 5.0
     ) -> None:
-        """Auto-Room: leader join lobby, đợi bị move, rồi phân phối phần còn lại.
+        """Auto-Room: leaders join the lobby, wait to be moved, then distribute the rest.
 
-        Bỏ qua nếu đã có bot active hoặc một START khác đang chạy.
+        Skipped if bots are already active or another START is running.
         """
         if self.bots or self._starting:
             app_logger.warning(
-                "Bỏ qua START: bot đã active hoặc đang khởi động (stop trước khi start lại)."
+                "Skipping START: bots are already active or starting (stop before starting again)."
             )
             return
         self._starting = True
@@ -2045,23 +2037,23 @@ class BotManager:
     async def _start_auto_room_impl(
         self, lobby_id: int, leader_count: int = 5, delay: float = 5.0
     ) -> None:
-        """Thân của ``start_auto_room`` (đã qua guard chống trùng lặp)."""
-        # Lọc token TRƯỚC khi chọn leader; leader/remaining cắt từ
-        # danh sách đã lọc và đã loại locked.
+        """Body of ``start_auto_room`` (past the duplicate guard)."""
+        # Filter tokens BEFORE picking leaders; leaders/remaining are sliced from
+        # the filtered, locked-removed list.
         await self._maybe_auto_filter()
         launch_tokens = self._launchable_tokens()
         total = len(launch_tokens)
         if total < leader_count:
             app_logger.error(
-                "Cần ít nhất %d token; hiện có %d.", leader_count, total
+                "At least %d tokens are required; %d available.", leader_count, total
             )
             return
 
         self.active_mode = "auto_room"
         self.start_timestamp = time.time()
 
-        # --- Bước 1: Gửi leader vào lobby ---
-        app_logger.info("BƯỚC 1: Gửi %d leader vào lobby %s...", leader_count, lobby_id)
+        # --- Step 1: Send leaders into the lobby ---
+        app_logger.info("STEP 1: Sending %d leaders into lobby %s...", leader_count, lobby_id)
         leaders: list[Bot] = []
         for i, token in enumerate(launch_tokens[:leader_count]):
             if len(token) < 5:
@@ -2072,12 +2064,12 @@ class BotManager:
             asyncio.create_task(self.safe_start_bot(bot, token))
             if i < leader_count - 1 and delay > 0:
                 app_logger.info(
-                    "Chờ %.1fs... (%d/%d)", delay, i + 1, leader_count
+                    "Waiting %.1fs... (%d/%d)", delay, i + 1, leader_count
                 )
                 await asyncio.sleep(delay)
 
-        # --- Bước 2: Đợi leader được server bot move sang room mới ---
-        app_logger.info("BƯỚC 2: Đang đợi server bot tạo room và move leader...")
+        # --- Step 2: Wait for the server bot to move the leaders to a new room ---
+        app_logger.info("STEP 2: Waiting for the server bot to create a room and move leaders...")
         app_logger.info("(Timeout: %.0fs)", AUTO_ROOM_LEADER_TIMEOUT_SECONDS)
 
         timeout_seconds = int(AUTO_ROOM_LEADER_TIMEOUT_SECONDS)
@@ -2092,28 +2084,28 @@ class BotManager:
             if new_channel_id:
                 break
             if tick > 0 and tick % 20 == 0:
-                app_logger.info("... đã đợi %ds", tick // 2)
+                app_logger.info("... waited %ds", tick // 2)
 
         if new_channel_id is None:
             app_logger.error(
-                "TIMEOUT! Không phát hiện room mới sau %.0fs (leader có thể đã chết hết).",
+                "TIMEOUT! No new room detected after %.0fs (leaders may all be dead).",
                 AUTO_ROOM_LEADER_TIMEOUT_SECONDS,
             )
             app_logger.warning(
-                "Hãy đảm bảo server bot có auto-room khi join lobby; "
-                "fallback: vẫn khởi động các token còn lại vào lobby."
+                "Make sure the server bot has an auto-room on lobby join; "
+                "fallback: start the remaining tokens into the lobby anyway."
             )
-            # Fallback: phân phối token còn lại (sau leader) round-robin
-            # vào các channel đã cấu hình, gồm lobby ở vị trí đầu.
+            # Fallback: distribute the remaining tokens (after leaders) round-robin
+            # across the configured channels, including the lobby at the front.
             remaining_tokens = launch_tokens[leader_count:]
             if not remaining_tokens:
-                app_logger.warning("Không còn token nào để phân phối (fallback).")
+                app_logger.warning("No tokens left to distribute (fallback).")
                 return
             fallback_targets = list(
                 dict.fromkeys([lobby_id, *self.channel_ids])
             )
             app_logger.info(
-                "Fallback: phân phối %d token còn lại vào %s...",
+                "Fallback: distributing %d remaining tokens into %s...",
                 len(remaining_tokens),
                 fallback_targets,
             )
@@ -2124,15 +2116,15 @@ class BotManager:
                 first_index=leader_count,
             )
             app_logger.info(
-                "HOÀN TẤT (fallback)! Đã khởi động phần token còn lại của %d token.",
+                "DONE (fallback)! Started the remaining tokens of %d.",
                 total,
             )
             return
 
-        app_logger.info("Phát hiện room mới: %s", new_channel_id)
+        app_logger.info("New room detected: %s", new_channel_id)
 
-        # Đợi thêm 5s để tất cả leader đã được move
-        app_logger.info("Đợi thêm 5s để ổn định...")
+        # Wait another 5s for all leaders to be moved
+        app_logger.info("Waiting another 5s to settle...")
         await asyncio.sleep(5)
 
         new_rooms: list[int] = list(
@@ -2142,16 +2134,16 @@ class BotManager:
                 if leader.moved_to_channel
             }
         )
-        app_logger.info("Tổng room mới phát hiện: %d → %s", len(new_rooms), new_rooms)
+        app_logger.info("Total new rooms detected: %d -> %s", len(new_rooms), new_rooms)
 
-        # --- Bước 3: Phân phối token còn lại vào các room mới ---
+        # --- Step 3: Distribute the remaining tokens into the new rooms ---
         remaining_tokens = launch_tokens[leader_count:]
         if not remaining_tokens:
-            app_logger.warning("Không còn token nào để phân phối.")
+            app_logger.warning("No tokens left to distribute.")
             return
 
         app_logger.info(
-            "BƯỚC 3: Phân phối %d token còn lại vào %d room...",
+            "STEP 3: Distributing %d remaining tokens into %d rooms...",
             len(remaining_tokens),
             len(new_rooms),
         )
@@ -2162,22 +2154,22 @@ class BotManager:
             first_index=leader_count,
         )
 
-        app_logger.info("HOÀN TẤT! Đã phân phối tất cả %d token.", total)
+        app_logger.info("DONE! Distributed all %d tokens.", total)
 
     async def stop_all(self) -> None:
-        """Đóng toàn bộ bot và đưa hệ thống về trạng thái idle."""
+        """Close all bots and return the system to idle."""
         self.stop_soundboard_loop()
-        app_logger.info("Đang dừng %d bot...", len(self.bots))
+        app_logger.info("Stopping %d bots...", len(self.bots))
         if self.bots:
             await asyncio.gather(
                 *(bot.close() for bot in self.bots), return_exceptions=True
             )
         self.bots.clear()
         self.active_mode = "idle"
-        app_logger.info("Đã dừng toàn bộ bot.")
+        app_logger.info("Stopped all bots.")
 
     # ------------------------------------------------------------------
-    # Điều khiển
+    # Control
     # ------------------------------------------------------------------
     async def toggle_all(
         self,
@@ -2185,12 +2177,12 @@ class BotManager:
         cam_toggle: bool = False,
         deaf_toggle: bool = False,
     ) -> int:
-        """Toggle state cho toàn bộ bot đã ready; trả số bot thành công."""
+        """Toggle state for all ready bots; returns the number that succeeded."""
         ready_bots = [bot for bot in self.bots if bot.is_ready()]
-        app_logger.info("Tìm thấy %d bot ready; bắt đầu toggle...", len(ready_bots))
+        app_logger.info("Found %d ready bots; starting toggle...", len(ready_bots))
 
         if not ready_bots:
-            app_logger.warning("Không có bot nào ở trạng thái ready.")
+            app_logger.warning("No bots are in the ready state.")
             return 0
 
         results = await asyncio.gather(
@@ -2202,7 +2194,7 @@ class BotManager:
             )
         )
         count = sum(1 for result in results if result)
-        app_logger.info("Đã toggle thành công %d/%d bot.", count, len(ready_bots))
+        app_logger.info("Toggled %d/%d bots successfully.", count, len(ready_bots))
         return count
 
     async def toggle_single(
@@ -2212,26 +2204,26 @@ class BotManager:
         deaf: bool | None = None,
         video: bool | None = None,
     ) -> bool:
-        """Toggle state cho một bot theo ID/token; trả về kết quả."""
+        """Toggle state for one bot by ID/token; returns the result."""
         bot = self._find_bot(bot_id)
         if bot is None:
-            app_logger.warning("Không tìm thấy bot: %s", bot_id)
+            app_logger.warning("Bot not found: %s", bot_id)
             return False
         return await bot.toggle_state(mute=mute, deaf=deaf, video=video)
 
     async def stream_single(self, bot_id: int | str, enable: bool) -> bool:
-        """Bật/tắt stream cho một bot theo ID; trả về kết quả."""
+        """Toggle streaming for one bot by ID; returns the result."""
         bot = self._find_bot(bot_id)
         if bot is None:
-            app_logger.warning("Không tìm thấy bot: %s", bot_id)
+            app_logger.warning("Bot not found: %s", bot_id)
             return False
         if not bot.is_ready():
-            app_logger.warning("Bot chưa ready: %s", bot_id)
+            app_logger.warning("Bot not ready: %s", bot_id)
             return False
         return await (bot.start_stream() if enable else bot.stop_stream())
 
     async def stream_all(self, enable: bool) -> int:
-        """Bật/tắt stream cho toàn bộ bot ready đang ở trong voice."""
+        """Toggle streaming for all ready bots in voice."""
         targets = [bot for bot in self.bots if bot.is_ready() and bot.is_in_voice]
         count = 0
         for bot in targets:
@@ -2239,22 +2231,22 @@ class BotManager:
                 count += 1
 
         app_logger.info(
-            "%s stream: %d/%d bot", "Bật" if enable else "Tắt", count, len(targets)
+            "%s stream: %d/%d bots", "Enable" if enable else "Disable", count, len(targets)
         )
         return count
 
     async def detect_first_emoji(
         self, channel_id: int, message_id: int
     ) -> tuple[str | None, str | None]:
-        """Tìm emoji đầu tiên trong tin nhắn qua các bot ready (theo thứ tự).
+        """Find the first emoji in a message via the ready bots (in order).
 
-        Thử từng bot ready: ``fetch_channel`` rồi ``fetch_message``
-        (fallback ``get_channel`` nếu channel đã cache / fetch hỏng).
-        Bot đầu tiên fetch được tin nhắn sẽ thắng.
+        Try each ready bot: ``fetch_channel`` then ``fetch_message``
+        (fallback ``get_channel`` if the channel is cached / fetch fails).
+        The first bot that can fetch the message wins.
 
-        Trả ``(emoji, None)`` khi tìm thấy emoji, ``(None, "no_emoji")``
-        khi fetch được tin nhắn nhưng không có emoji, và
-        ``(None, "fetch_failed")`` khi không bot nào fetch được tin nhắn.
+        Returns ``(emoji, None)`` when an emoji is found, ``(None, "no_emoji")``
+        when the message is fetched but has no emoji, and
+        ``(None, "fetch_failed")`` when no bot could fetch the message.
         """
         for bot in self.bots:
             is_ready = getattr(bot, "is_ready", None)
@@ -2282,21 +2274,21 @@ class BotManager:
     async def _fetch_message_via_bot(
         bot: Any, channel_id: int, message_id: int
     ) -> Any | None:
-        """Fetch tin nhắn qua một bot; trả message hoặc None nếu bot không thấy được."""
+        """Fetch a message via one bot; returns the message or None if the bot can't see it."""
 
         async def _maybe_await(value: Any) -> Any:
             return await value if inspect.isawaitable(value) else value
 
         candidates: list[Any] = []
 
-        # Ưu tiên fetch_channel; hỏng thì fallback get_channel (cache).
+        # Prefer fetch_channel; on failure fall back to get_channel (cache).
         try:
             fetched = await _maybe_await(bot.fetch_channel(channel_id))
             if fetched is not None:
                 candidates.append(fetched)
         except Exception as exc:
             app_logger.warning(
-                "Bot %s fetch_channel %s thất bại: %s",
+                "Bot %s fetch_channel %s failed: %s",
                 getattr(bot, "user", bot),
                 channel_id,
                 exc,
@@ -2317,7 +2309,7 @@ class BotManager:
                 return await _maybe_await(fetch_message(message_id))
             except Exception as exc:
                 app_logger.warning(
-                    "Bot %s fetch_message %s trong channel %s thất bại: %s",
+                    "Bot %s fetch_message %s in channel %s failed: %s",
                     getattr(bot, "user", bot),
                     message_id,
                     channel_id,
@@ -2326,23 +2318,23 @@ class BotManager:
         return None
 
     async def spam_reaction(self, channel_id: int, message_id: int, emoji: str) -> int:
-        """Cho toàn bộ bot ready thả reaction; trả số lần thành công."""
+        """Have all ready bots add a reaction; returns the number of successes."""
         ready_bots = [bot for bot in self.bots if bot.is_ready()]
         app_logger.info(
-            "Tìm thấy %d bot ready; bắt đầu thả %s...", len(ready_bots), emoji
+            "Found %d ready bots; adding %s...", len(ready_bots), emoji
         )
 
         count = 0
         for bot in ready_bots:
             try:
-                # Dùng HTTP request trực tiếp để nhanh hơn
+                # Use a direct HTTP request for speed
                 await bot.http.add_reaction(channel_id, message_id, emoji)
                 count += 1
                 await asyncio.sleep(0.1)
             except Exception as exc:
-                app_logger.error("Bot %s thả reaction thất bại: %s", bot.user, exc)
+                app_logger.error("Bot %s adding a reaction failed: %s", bot.user, exc)
 
-        app_logger.info("Đã thả reaction %d/%d lần.", count, len(ready_bots))
+        app_logger.info("Added the reaction %d/%d times.", count, len(ready_bots))
         return count
 
     async def rename_all(
@@ -2351,7 +2343,7 @@ class BotManager:
         bot_ids: list[int | str] | None = None,
         guild_id: int | None = None,
     ) -> int:
-        """Đổi nickname cho bot ready (toàn bộ, hoặc chỉ ``bot_ids``); trả số bot thành công."""
+        """Rename ready bots (all, or just ``bot_ids``); returns the number that succeeded."""
         if bot_ids is None:
             candidates = list(self.bots)
         else:
@@ -2359,37 +2351,37 @@ class BotManager:
             for bot_id in bot_ids:
                 bot = self._find_bot(bot_id)
                 if bot is None:
-                    app_logger.warning("Không tìm thấy bot: %s", bot_id)
+                    app_logger.warning("Bot not found: %s", bot_id)
                 elif bot not in candidates:
                     candidates.append(bot)
         ready_bots = [bot for bot in candidates if bot.is_ready()]
-        label = "mặc định" if new_name.lower() == "reset" else new_name
-        app_logger.info("Đang đổi tên %d bot → '%s'...", len(ready_bots), label)
+        label = "default" if new_name.lower() == "reset" else new_name
+        app_logger.info("Renaming %d bots -> '%s'...", len(ready_bots), label)
 
         count = 0
         for bot in ready_bots:
             if await bot.rename(new_name, guild_id):
                 count += 1
-            # Delay an toàn
+            # Safe delay
             await asyncio.sleep(1.0)
 
-        app_logger.info("Đổi tên thành công %d/%d bot.", count, len(ready_bots))
+        app_logger.info("Renamed %d/%d bots successfully.", count, len(ready_bots))
         return count
 
     async def rename_single(
         self, bot_id: int | str, name: str, guild_id: int | None = None
     ) -> bool:
-        """Đổi nickname cho một bot theo ID/token; trả về kết quả."""
+        """Rename one bot by ID/token; returns the result."""
         bot = self._find_bot(bot_id)
         if bot is None:
-            app_logger.warning("Không tìm thấy bot: %s", bot_id)
+            app_logger.warning("Bot not found: %s", bot_id)
             return False
         return await bot.rename(name, guild_id)
 
     async def move_bots(
         self, channel_id: int, bot_ids: list[int | str] | None = None
     ) -> int:
-        """Di chuyển bot ready tới channel; trả số bot di chuyển thành công."""
+        """Move ready bots to a channel; returns the number moved successfully."""
         if bot_ids is None:
             targets = list(self.bots)
         else:
@@ -2402,18 +2394,18 @@ class BotManager:
         moved = 0
         for bot in targets:
             if not bot.is_ready():
-                app_logger.warning("Bỏ qua %s: bot chưa ready.", bot.token_masked)
+                app_logger.warning("Skipping %s: bot not ready.", bot.token_masked)
                 continue
             if await bot.join_vc(channel_id):
                 moved += 1
 
         app_logger.info(
-            "Đã di chuyển %d/%d bot tới channel %s", moved, len(targets), channel_id
+            "Moved %d/%d bots to channel %s", moved, len(targets), channel_id
         )
         return moved
 
     async def broadcast_message(self, channel_id: int, content: str) -> int:
-        """Gửi tin nhắn bằng toàn bộ bot ready; trả số lần gửi thành công."""
+        """Send a message with all ready bots; returns the number of sends that succeeded."""
         sent = 0
         for bot in self.bots:
             if not bot.is_ready():
@@ -2424,23 +2416,23 @@ class BotManager:
                     channel = await bot.fetch_channel(channel_id)
                 await channel.send(content)
                 sent += 1
-                # Delay nhỏ để tránh rate limit
+                # Small delay to avoid rate limits
                 await asyncio.sleep(0.1)
             except Exception as exc:
                 app_logger.error(
-                    "Gửi tin nhắn thất bại qua %s: %s", bot.token_masked, exc
+                    "Sending a message via %s failed: %s", bot.token_masked, exc
                 )
 
         app_logger.info(
-            "Đã gửi tin nhắn bằng %d bot tới channel %s", sent, channel_id
+            "Sent a message with %d bots to channel %s", sent, channel_id
         )
         return sent
 
     def get_available_voice_channels(self, bot_id: int | str) -> list[dict[str, Any]]:
-        """Liệt kê voice/stage channel trong các guild mà bot đang tham gia."""
+        """List the voice/stage channels in the guilds the bot has joined."""
         bot = self._find_bot(bot_id)
         if bot is None:
-            app_logger.warning("Không tìm thấy bot: %s", bot_id)
+            app_logger.warning("Bot not found: %s", bot_id)
             return []
 
         channels: list[dict[str, Any]] = []
@@ -2460,22 +2452,22 @@ class BotManager:
                     )
             except Exception as exc:
                 app_logger.warning(
-                    "Không lấy được danh sách kênh của guild %s: %s", guild.id, exc
+                    "Could not list the channels of guild %s: %s", guild.id, exc
                 )
         return channels
 
     async def chat_single(self, bot_id: int | str, channel_id: int, message: str) -> bool:
-        """Gửi tin nhắn bằng một bot tới text channel chỉ định."""
+        """Send a message with one bot to the given text channel."""
         bot = self._find_bot(bot_id)
         if bot is None:
-            app_logger.warning("Không tìm thấy bot: %s", bot_id)
+            app_logger.warning("Bot not found: %s", bot_id)
             return False
         return await bot.send_message(channel_id, message)
 
     async def chat_all(
         self, channel_id: int, message: str, delay: float = 1.0
     ) -> int:
-        """Gửi tin nhắn bằng toàn bộ bot ready, nghỉ ``delay`` giây giữa mỗi bot."""
+        """Send a message with all ready bots, pausing ``delay`` seconds between each."""
         ready_bots = [bot for bot in self.bots if bot.is_ready()]
         sent = 0
         for bot in ready_bots:
@@ -2485,7 +2477,7 @@ class BotManager:
                 await asyncio.sleep(delay)
 
         app_logger.info(
-            "Chat all: %d/%d bot gửi thành công tới kênh %s",
+            "Chat all: %d/%d bots sent successfully to channel %s",
             sent,
             len(ready_bots),
             channel_id,
@@ -2493,11 +2485,11 @@ class BotManager:
         return sent
 
     def _audio_targets(self, bot_id: int | str | None) -> list[Bot]:
-        """Bot cần phát/dừng audio: một bot theo ID, hoặc mọi bot ready trong voice."""
+        """Bots that should play/stop audio: one bot by ID, or all ready bots in voice."""
         if bot_id:
             bot = self._find_bot(bot_id)
             if bot is None:
-                app_logger.warning("Không tìm thấy bot: %s", bot_id)
+                app_logger.warning("Bot not found: %s", bot_id)
                 return []
             return [bot]
         return [bot for bot in self.bots if bot.is_ready() and bot.is_in_voice]
@@ -2506,10 +2498,10 @@ class BotManager:
         self, bot_id: int | str | None, path: str | Path, volume: float = 1.0,
         *, from_playlist: bool = False,
     ) -> tuple[int, int]:
-        """Phát file audio bằng một bot hoặc toàn bộ bot trong voice.
+        """Play an audio file with one bot or all bots in voice.
 
-        Trả về ``(số bot phát thành công, số bot mục tiêu)``. Phát tay (không
-        phải từ danh sách phát) sẽ huỷ danh sách đang chạy.
+        Returns ``(bots that played successfully, target bots)``. A manual play (not
+        from a playlist) cancels the running playlist.
         """
         if not from_playlist:
             self.cancel_playlist()
@@ -2522,7 +2514,7 @@ class BotManager:
         )
         played = sum(1 for result in results if result is True)
         app_logger.info(
-            "Phát âm thanh %s: %d/%d bot", Path(path).name, played, len(targets)
+            "Played audio %s: %d/%d bots", Path(path).name, played, len(targets)
         )
         cleanup_audio_cache()
         return played, len(targets)
@@ -2530,7 +2522,7 @@ class BotManager:
     def start_playlist(
         self, bot_id: int | str | None, items: list[tuple[Path, str, str]], volume: float = 1.0
     ) -> int:
-        """Phát lần lượt ``items`` = [(path, file_id, tên hiển thị)]; trả số bot mục tiêu."""
+        """Play ``items`` = [(path, file_id, display name)] in order; returns the target bot count."""
         self.cancel_playlist()
         targets = self._audio_targets(bot_id)
         if not targets or not items:
@@ -2548,7 +2540,7 @@ class BotManager:
             self._notify_summary()
 
     def _notify_summary(self) -> None:
-        """Đẩy summary mới lên dashboard (listener chỉ cần biết là có thay đổi)."""
+        """Push a fresh summary to the dashboard (listeners only need to know something changed)."""
         if self.bots:
             self.bots[0].notify_state_change()
 
@@ -2559,22 +2551,22 @@ class BotManager:
         try:
             for index, (path, file_id, name) in enumerate(items):
                 if not path.is_file():
-                    app_logger.warning("Danh sách phát: bỏ qua %s (file không còn)", name)
+                    app_logger.warning("Playlist: skipping %s (file gone)", name)
                     continue
                 with contextlib.suppress(OSError):
-                    os.utime(path)  # đang dùng: đừng để dọn cache xoá mất
+                    os.utime(path)  # in use: don't let cache cleanup remove it
                 self.playlist = {"index": index, "total": total, "file_id": file_id, "name": name}
                 played, targets = await self.play_audio(bot_id, path, volume, from_playlist=True)
                 if targets == 0:
                     break
                 if played == 0:
                     continue
-                await asyncio.sleep(0.5)  # để voice bắt đầu phát
+                await asyncio.sleep(0.5)  # let voice start playing
                 while any(bot.is_playing for bot in self._audio_targets(bot_id)):
                     await asyncio.sleep(0.25)
-            app_logger.info("Danh sách phát xong (%d file).", total)
+            app_logger.info("Playlist finished (%d files).", total)
         except asyncio.CancelledError:
-            app_logger.info("Đã dừng danh sách phát.")
+            app_logger.info("Stopped the playlist.")
             raise
         finally:
             if self._playlist_task is asyncio.current_task():
@@ -2583,7 +2575,7 @@ class BotManager:
                 self._notify_summary()
 
     def stop_audio(self, bot_id: int | str | None) -> int:
-        """Dừng âm thanh trên một bot hoặc toàn bộ bot; trả số bot đã dừng."""
+        """Stop audio on one bot or all bots; returns the number stopped."""
         self.cancel_playlist()
         if bot_id:
             targets = self._audio_targets(bot_id)
@@ -2592,7 +2584,7 @@ class BotManager:
         return sum(1 for bot in targets if bot.stop_audio())
 
     async def soundboard_sounds(self, bot_id: int | str | None) -> dict[str, Any] | None:
-        """Danh sách soundboard, lấy qua bot chỉ định hoặc bot đầu tiên trong voice."""
+        """Soundboard list, fetched via the given bot or the first bot in voice."""
         targets = self._audio_targets(bot_id)
         if not targets:
             return None
@@ -2601,7 +2593,7 @@ class BotManager:
     async def play_soundboard(
         self, bot_id: int | str | None, sound_id: int | str, source_guild_id: int | str | None
     ) -> tuple[int, int]:
-        """Phát soundboard bằng một bot hoặc mọi bot trong voice; trả ``(thành công, mục tiêu)``."""
+        """Play the soundboard with one bot or all bots in voice; returns ``(succeeded, targets)``."""
         targets = self._audio_targets(bot_id)
         if not targets:
             return 0, 0
@@ -2622,9 +2614,9 @@ class BotManager:
         interval: float,
         name: str | None = None,
     ) -> int:
-        """Phát soundboard ``count`` lần, cách nhau ``interval`` giây (chạy nền).
+        """Play the soundboard ``count`` times, ``interval`` seconds apart (runs in the background).
 
-        Trả số bot mục tiêu (0 = không có bot nào trong voice). Vòng cũ (nếu có) bị dừng.
+        Returns the target bot count (0 = no bots in voice). Any previous loop is stopped.
         """
         targets = self._audio_targets(bot_id)
         if not targets:
@@ -2644,27 +2636,27 @@ class BotManager:
                     progress["played"] += played
                     progress["targets"] = total
                     if total == 0:
-                        progress["error"] = "Không còn bot nào trong voice"
+                        progress["error"] = "No bots left in voice"
                         break
                     if played == 0:
                         errors = {b.error for b in self._audio_targets(bot_id) if b.error}
-                        progress["error"] = next(iter(errors), "Soundboard thất bại")
+                        progress["error"] = next(iter(errors), "Soundboard failed")
                         break
                     if index + 1 < count:
                         await asyncio.sleep(interval)
             except asyncio.CancelledError:
-                progress["error"] = "Đã dừng"
+                progress["error"] = "Stopped"
                 raise
             finally:
                 progress["running"] = False
                 app_logger.info(
-                    "Soundboard lặp xong: %d/%d lần (%s)",
+                    "Soundboard loop done: %d/%d times (%s)",
                     progress["done"], count, progress["error"] or "ok",
                 )
 
         self._soundboard_task = asyncio.create_task(run())
         app_logger.info(
-            "Soundboard lặp %d lần, cách %.1fs, %d bot: %s", count, interval, len(targets), name or sound_id
+            "Soundboard loop %d times, %.1fs apart, %d bots: %s", count, interval, len(targets), name or sound_id
         )
         return len(targets)
 
@@ -2677,10 +2669,10 @@ class BotManager:
         return False
 
     # ------------------------------------------------------------------
-    # Tổng quan
+    # Overview
     # ------------------------------------------------------------------
     def get_summary(self) -> dict[str, Any]:
-        """Trả tổng quan hệ thống cho API dashboard."""
+        """Return the system overview for the dashboard API."""
         ready_bots = sum(1 for bot in self.bots if bot.is_ready())
         bots_in_voice = sum(1 for bot in self.bots if bot.is_in_voice)
         leaders = sum(1 for bot in self.bots if bot.is_leader)

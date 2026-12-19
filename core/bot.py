@@ -1,7 +1,7 @@
-"""Shim tương thích: mọi thành phần chính nằm trong ``core.engine``.
+"""Compatibility shim: everything lives in ``core.engine``.
 
-Module này được giữ lại để các import cũ ``from core.bot import ...``
-tiếp tục hoạt động.
+Kept so old ``from core.bot import ...`` imports
+keep working.
 """
 
 from core.engine import Bot, BotManager, BotState, StateListener, bot_manager
