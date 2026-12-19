@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse
 from config import config, first_run_setup, load_start_state
 from core.api import router as api_router
 from core.auth import auth_middleware
-from core.engine import bot_manager
+from core.engine import bot_manager, raise_open_file_limit
 from core.logger import app_logger, log_handler
 from core.notify import notify_new_url
 from core.tunnel import tunnel_manager
@@ -107,7 +107,7 @@ def _schedule_auto_start() -> None:
         app_logger.warning("Saved START payload is invalid; skipping auto-start.")
         return
 
-    if mode not in ("normal", "auto_room") or not channel_ids:
+    if mode not in ("normal", "auto_room", "relay") or not channel_ids:
         app_logger.warning("Saved START payload is invalid; skipping auto-start.")
         return
     if not bot_manager.tokens:
@@ -124,6 +124,8 @@ def _schedule_auto_start() -> None:
     )
     if mode == "normal":
         asyncio.create_task(bot_manager.start_normal(channel_ids, delay))
+    elif mode == "relay":
+        asyncio.create_task(bot_manager.start_relay(channel_ids, delay))
     else:
         asyncio.create_task(
             bot_manager.start_auto_room(channel_ids[0], leader_count, delay)
@@ -150,12 +152,14 @@ def print_banner(lan_ip: str, tunnel_url: str | None) -> None:
 
 async def main() -> None:
     """Start the dashboard: config, tunnel, web server, and cleanup on exit."""
+    raise_open_file_limit()
     first_run_setup()
     config.reload()
 
     # Load tokens from file to keep data between sessions
     bot_manager.tokens_file = config.tokens_file
     bot_manager.load_tokens()
+    bot_manager.load_relay_kicked()
 
     # Inject live config into the engine (the engine doesn't import config).
     bot_manager.auto_filter_tokens = config.auto_filter_tokens
