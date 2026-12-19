@@ -1,4 +1,4 @@
-"""Quản lý Cloudflare Quick Tunnel cho dashboard."""
+"""Manage the Cloudflare Quick Tunnel for the dashboard."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ UrlCallback = Callable[[str], Any]
 
 
 class CloudflareTunnelManager:
-    """Chạy cloudflared quick tunnel và theo dõi trạng thái cho API."""
+    """Run cloudflared quick tunnel and track its status for the API."""
 
     def __init__(self, binary_path: str = DEFAULT_BINARY_PATH) -> None:
         self.binary_path: str = binary_path
@@ -33,28 +33,28 @@ class CloudflareTunnelManager:
         self._drain_task: asyncio.Task[None] | None = None
         self._unavailable_warned: bool = False
         self._url_callbacks: list[UrlCallback] = []
-        # Mỗi public URL chỉ được announce một lần duy nhất mỗi process
-        # (kể cả khi tunnel restart tình cờ lấy lại cùng URL).
+        # Each public URL is announced only once per process
+        # (even if a restarted tunnel happens to get the same URL back).
         self._announced_urls: set[str] = set()
 
     def add_url_callback(self, callback: UrlCallback) -> None:
-        """Đăng ký callback nhận public URL mỗi khi start() lấy URL mới."""
+        """Register a callback that receives the public URL each time start() gets a new one."""
         if callback not in self._url_callbacks:
             self._url_callbacks.append(callback)
 
     def remove_url_callback(self, callback: UrlCallback) -> None:
-        """Gỡ callback URL đã đăng ký."""
+        """Remove a registered URL callback."""
         if callback in self._url_callbacks:
             self._url_callbacks.remove(callback)
 
     def _notify_url_callbacks(self, url: str) -> None:
-        """Gọi callback URL (sync/async) an toàn, không làm hỏng tunnel start."""
+        """Call URL callbacks (sync/async) safely, without breaking tunnel start."""
         for callback in list(self._url_callbacks):
             try:
                 result = callback(url)
             except Exception:
                 app_logger.exception(
-                    "URL callback %s gặp lỗi",
+                    "URL callback %s raised an error",
                     getattr(callback, "__qualname__", callback),
                 )
                 continue
@@ -65,48 +65,48 @@ class CloudflareTunnelManager:
             except RuntimeError:
                 if inspect.iscoroutine(result):
                     result.close()
-                app_logger.warning("Không có event loop đang chạy cho URL callback async.")
+                app_logger.warning("No running event loop for the async URL callback.")
                 continue
             task.add_done_callback(self._on_url_callback_done)
 
     @staticmethod
     def _on_url_callback_done(task: "asyncio.Task[Any]") -> None:
-        """Ghi nhận lỗi từ URL callback async mà không gây warning."""
+        """Record an error from an async URL callback without raising a warning."""
         try:
             task.result()
         except asyncio.CancelledError:
             pass
         except Exception as exc:
-            app_logger.error("URL callback async gặp lỗi: %s", exc)
+            app_logger.error("Async URL callback raised an error: %s", exc)
 
     def is_available(self) -> bool:
-        """Kiểm tra binary cloudflared tồn tại và có thể thực thi."""
+        """Check that the cloudflared binary exists and is executable."""
         path = Path(self.binary_path)
         if path.is_file() and os.access(path, os.X_OK):
             self._unavailable_warned = False
             return True
 
-        # Fallback: tìm cloudflared trong PATH
+        # Fallback: look for cloudflared on PATH
         found = shutil.which("cloudflared")
         if found is not None:
             if found != self.binary_path:
-                app_logger.info("Dùng cloudflared từ PATH: %s", found)
+                app_logger.info("Using cloudflared from PATH: %s", found)
             self.binary_path = found
             self._unavailable_warned = False
             return True
 
         if not self._unavailable_warned:
             app_logger.error(
-                "Không tìm thấy cloudflared (đã kiểm tra %s và PATH).",
+                "cloudflared not found (checked %s and PATH).",
                 self.binary_path,
             )
             self._unavailable_warned = True
         return False
 
     async def start(self, local_port: int) -> str | None:
-        """Chạy quick tunnel tới ``127.0.0.1:{local_port}``, trả public URL."""
+        """Run a quick tunnel to ``127.0.0.1:{local_port}``; returns the public URL."""
         if self.is_running:
-            app_logger.info("Tunnel đang chạy; dừng tunnel cũ trước khi tạo mới.")
+            app_logger.info("Tunnel already running; stopping the old one before starting a new one.")
             await self.stop()
 
         if not self.is_available():
@@ -118,7 +118,7 @@ class CloudflareTunnelManager:
             "--url",
             f"http://127.0.0.1:{local_port}",
         ]
-        app_logger.info("Khởi động cloudflared: %s", " ".join(command))
+        app_logger.info("Starting cloudflared: %s", " ".join(command))
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -128,7 +128,7 @@ class CloudflareTunnelManager:
                 start_new_session=True,
             )
         except Exception as exc:
-            app_logger.error("Không chạy được cloudflared: %s", exc)
+            app_logger.error("Could not run cloudflared: %s", exc)
             return None
 
         self.process = process
@@ -140,21 +140,21 @@ class CloudflareTunnelManager:
             return None
 
         self.public_url = url
-        # Đọc tiếp output còn lại để tránh đầy buffer ống
+        # Keep draining the remaining output so the pipe buffer doesn't fill up
         self._drain_task = asyncio.create_task(
             self._drain_output(process), name="cloudflared-output-drain"
         )
-        app_logger.info("Tunnel công khai: %s", url)
-        # Dedupe ngay tại tunnel layer: URL mới thì bắn callback dạng
-        # fire-and-forget task (async callback được tạo task riêng,
-        # webhook/DM nằm ngoài critical path, không chặn startup).
+        app_logger.info("Public tunnel: %s", url)
+        # Dedupe at the tunnel layer: on a new URL, fire the callback as a
+        # fire-and-forget task (async callbacks get their own task; the
+        # webhook/DM is off the critical path and doesn't block startup).
         if url not in self._announced_urls:
             self._announced_urls.add(url)
             self._notify_url_callbacks(url)
         return url
 
     async def _wait_for_url(self, process: asyncio.subprocess.Process) -> str | None:
-        """Đọc output cloudflared tới khi tìm thấy URL hoặc hết thời gian."""
+        """Read cloudflared output until a URL is found or it times out."""
         stream = process.stdout
         if stream is None:
             return None
@@ -166,7 +166,7 @@ class CloudflareTunnelManager:
             remaining = deadline - loop.time()
             if remaining <= 0:
                 app_logger.error(
-                    "Hết thời gian %.0fs chờ cloudflared tạo tunnel.",
+                    "Timed out after %.0fs waiting for cloudflared to create the tunnel.",
                     URL_TIMEOUT_SECONDS,
                 )
                 return None
@@ -175,13 +175,13 @@ class CloudflareTunnelManager:
                 line = await asyncio.wait_for(stream.readline(), timeout=remaining)
             except asyncio.TimeoutError:
                 app_logger.error(
-                    "Hết thời gian %.0fs chờ cloudflared tạo tunnel.",
+                    "Timed out after %.0fs waiting for cloudflared to create the tunnel.",
                     URL_TIMEOUT_SECONDS,
                 )
                 return None
 
             if not line:
-                app_logger.error("cloudflared đã thoát trước khi tunnel sẵn sàng.")
+                app_logger.error("cloudflared exited before the tunnel was ready.")
                 return None
 
             text = line.decode("utf-8", errors="replace")
@@ -191,7 +191,7 @@ class CloudflareTunnelManager:
                 return match.group(0)
 
     async def _drain_output(self, process: asyncio.subprocess.Process) -> None:
-        """Đọc liên tục output còn lại để tránh đầy buffer ống."""
+        """Keep draining the remaining output so the pipe buffer doesn't fill up."""
         stream = process.stdout
         if stream is None:
             return
@@ -208,10 +208,10 @@ class CloudflareTunnelManager:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            app_logger.debug("Dừng đọc output cloudflared: %s", exc)
+            app_logger.debug("Stopped reading cloudflared output: %s", exc)
 
     def _signal_process(self, process: asyncio.subprocess.Process, force: bool) -> None:
-        """Gửi tín hiệu tới cả process group để dọn cả tiến trình con."""
+        """Signal the whole process group to clean up child processes too."""
         sig = signal.SIGKILL if force else signal.SIGTERM
         try:
             os.killpg(os.getpgid(process.pid), sig)
@@ -223,7 +223,7 @@ class CloudflareTunnelManager:
                     process.terminate()
 
     async def stop(self) -> None:
-        """Dừng cloudflared và dọn toàn bộ trạng thái."""
+        """Stop cloudflared and clear all state."""
         if self._drain_task is not None:
             self._drain_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -240,13 +240,13 @@ class CloudflareTunnelManager:
                     )
                 except asyncio.TimeoutError:
                     app_logger.warning(
-                        "cloudflared không thoát sau %.0fs; buộc kill.",
+                        "cloudflared did not exit after %.0fs; force-killing.",
                         TERMINATE_TIMEOUT_SECONDS,
                     )
                     self._signal_process(process, force=True)
                     await process.wait()
 
-            # Đọc nốt output để đóng pipe, tránh rò rỉ transport
+            # Drain the rest of the output to close the pipe and avoid a transport leak
             stream = process.stdout
             if stream is not None:
                 with contextlib.suppress(Exception):
@@ -255,10 +255,10 @@ class CloudflareTunnelManager:
         self.process = None
         self.public_url = None
         self.is_running = False
-        app_logger.info("Đã dừng cloudflared tunnel.")
+        app_logger.info("Stopped the cloudflared tunnel.")
 
     def get_status(self) -> dict[str, Any]:
-        """Trả trạng thái tunnel cho API dashboard."""
+        """Return the tunnel status for the dashboard API."""
         return {
             "available": self.is_available(),
             "running": self.is_running,

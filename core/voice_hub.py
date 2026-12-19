@@ -38,7 +38,7 @@ async def ensure_voice(bot: Bot) -> Any:
     my_voice = bot.my_voice(vc.guild)
     if my_voice is not None and my_voice.self_deaf:
         # Discord sends no audio to a deafened account.
-        app_logger.info("Bỏ deaf %s để nghe được voice.", bot.user)
+        app_logger.info("Undeafening %s so it can hear voice.", bot.user)
         await vc.guild.change_voice_state(
             channel=vc.channel, self_mute=my_voice.self_mute, self_deaf=False
         )
@@ -121,7 +121,7 @@ class ReceiverHub:
                     continue
                 vc = bot.vc
                 if vc is not None and vc is not receiver.vc and vc.is_connected():
-                    app_logger.info("Voice của %s đã đổi, gắn lại bộ nghe.", bot.user)
+                    app_logger.info("Voice connection of %s changed, re-attaching the receiver.", bot.user)
                     self._attach(bot_id, vc, previous=receiver)
 
     def stop_all(self) -> None:

@@ -1,4 +1,4 @@
-"""Phục vụ HTML dashboard và WebSocket realtime."""
+"""Serve the dashboard HTML and the realtime WebSocket."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ MESSAGE_QUEUE_SIZE = 1000
 # WebSocket
 # -----------------------------------------------------------------------------
 async def _reject(websocket: WebSocket) -> None:
-    """Gửi lỗi Unauthorized rồi đóng kết nối."""
+    """Send an Unauthorized error then close the connection."""
     with contextlib.suppress(Exception):
         await websocket.send_json({"type": "error", "message": "Unauthorized"})
     with contextlib.suppress(Exception):
@@ -33,17 +33,17 @@ async def _reject(websocket: WebSocket) -> None:
 
 
 def _enqueue(queue: asyncio.Queue[dict[str, Any]], message: dict[str, Any]) -> None:
-    """Thêm message vào queue, bỏ qua nếu queue đầy."""
+    """Add a message to the queue, dropping it if the queue is full."""
     try:
         queue.put_nowait(message)
     except asyncio.QueueFull:
-        app_logger.debug("Queue WebSocket đầy; bỏ qua %s", message.get("type"))
+        app_logger.debug("WebSocket queue full; dropping %s", message.get("type"))
 
 
 async def _writer_loop(
     websocket: WebSocket, queue: asyncio.Queue[dict[str, Any]]
 ) -> None:
-    """Gửi message từ queue tới client theo đúng thứ tự."""
+    """Send queued messages to the client in order."""
     while True:
         message = await queue.get()
         try:
@@ -53,7 +53,7 @@ async def _writer_loop(
 
 
 async def _stream_events(websocket: WebSocket) -> None:
-    """Đăng ký listener và đẩy state/log realtime cho tới khi client ngắt."""
+    """Register listeners and push realtime state/log until the client disconnects."""
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=MESSAGE_QUEUE_SIZE)
 
     async def on_state(_state: dict[str, Any]) -> None:
@@ -86,7 +86,7 @@ async def _stream_events(websocket: WebSocket) -> None:
     except WebSocketDisconnect:
         pass
     except Exception as exc:
-        app_logger.warning("WebSocket session kết thúc: %s", exc)
+        app_logger.warning("WebSocket session ended: %s", exc)
     finally:
         writer_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -97,7 +97,7 @@ async def _stream_events(websocket: WebSocket) -> None:
 
 
 async def _authenticate(websocket: WebSocket) -> bool:
-    """Chấp nhận kết nối và xác thực JWT qua message đầu tiên ``{"type": "auth"}``."""
+    """Accept the connection and authenticate the JWT via the first ``{"type": "auth"}`` message."""
     await websocket.accept()
 
     try:
@@ -123,7 +123,7 @@ async def _authenticate(websocket: WebSocket) -> bool:
 
 @router.websocket("/ws/listen")
 async def listen_endpoint(websocket: WebSocket) -> None:
-    """Nghe trực tiếp: stream âm thanh bot nghe được trong voice tới trình duyệt."""
+    """Live listening: stream the audio the bot hears in voice to the browser."""
     if not await _authenticate(websocket):
         return
     try:
@@ -135,7 +135,7 @@ async def listen_endpoint(websocket: WebSocket) -> None:
     bot_id = raw.get("bot_id") if isinstance(raw, dict) and raw.get("type") == "listen" else None
     if not isinstance(bot_id, str) or not bot_id:
         with contextlib.suppress(Exception):
-            await websocket.send_json({"type": "error", "message": "Thiếu bot_id"})
+            await websocket.send_json({"type": "error", "message": "Missing bot_id"})
             await websocket.close()
         return
     from core.voice_monitor import stream_bot_audio
@@ -149,7 +149,7 @@ async def listen_endpoint(websocket: WebSocket) -> None:
 
 @router.websocket("/ws/watch")
 async def watch_endpoint(websocket: WebSocket) -> None:
-    """Xem camera / stream (Go Live) của một người qua bot, dạng ảnh JPEG liên tục."""
+    """Watch someone's camera / stream (Go Live) through a bot, as a stream of JPEG images."""
     if not await _authenticate(websocket):
         return
     try:
@@ -167,7 +167,7 @@ async def watch_endpoint(websocket: WebSocket) -> None:
         user_id = 0
     if not isinstance(bot_id, str) or not bot_id or not user_id or kind not in ("camera", "stream"):
         with contextlib.suppress(Exception):
-            await websocket.send_json({"type": "error", "message": "Thiếu bot_id / user_id / kind"})
+            await websocket.send_json({"type": "error", "message": "Missing bot_id / user_id / kind"})
             await websocket.close()
         return
     from core.video_watch import watch_video
@@ -181,13 +181,13 @@ async def watch_endpoint(websocket: WebSocket) -> None:
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
-    """Xác thực JWT qua message đầu tiên rồi mở luồng realtime."""
+    """Authenticate the JWT via the first message, then open the realtime stream."""
     if not await _authenticate(websocket):
         return
 
-    # Handler log cần event loop để đẩy log từ mọi thread tới dashboard
+    # The log handler needs the event loop to push logs from every thread to the dashboard
     log_handler.set_loop(asyncio.get_running_loop())
-    app_logger.info("Dashboard kết nối WebSocket.")
+    app_logger.info("Dashboard connected via WebSocket.")
     await _stream_events(websocket)
 
 
@@ -196,16 +196,16 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 # -----------------------------------------------------------------------------
 @router.get("/", response_class=HTMLResponse)
 async def dashboard() -> HTMLResponse:
-    """Trả toàn bộ HTML dashboard dưới dạng single-page app."""
+    """Return the whole dashboard HTML as a single-page app."""
     return HTMLResponse(content=get_dashboard_html())
 
 
-# Alias để dashboard.py đăng ký route trực tiếp
+# Alias so dashboard.py can register the route directly
 dashboard_route = dashboard
 
 
 def get_dashboard_html() -> str:
-    """Trả HTML/CSS/JS inline của dashboard (không phụ thuộc bên ngoài)."""
+    """Return the dashboard's inline HTML/CSS/JS (no external dependencies)."""
     return _DASHBOARD_HTML
 
 
@@ -251,7 +251,6 @@ a{color:var(--accent);}
 .login-logo .ico{width:28px;height:28px;}
 .login-card h1{font-size:20px;margin-bottom:6px;}
 .login-sub{color:var(--text-muted);font-size:13px;margin:0 0 22px;}
-.login-card .lang-switch{position:absolute;top:14px;right:14px;}
 .password-field{position:relative;margin-bottom:6px;}
 .password-field input{width:100%;padding-right:44px !important;}
 .password-field .icon-btn{position:absolute;right:4px;top:50%;transform:translateY(-50%);}
@@ -310,11 +309,6 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 #panel-log .log-console{height:min(540px,62vh);}
 
 /* ---------- Language ---------- */
-.lang-switch{display:flex;gap:4px;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:3px;}
-.lang-btn{display:inline-flex;align-items:center;gap:6px;background:transparent;border:none;border-radius:999px;padding:4px 10px;color:var(--text-muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,color .15s;}
-.lang-btn:hover{color:var(--text);}
-.lang-btn.active{background:var(--accent-soft);color:var(--accent);}
-.lang-btn .flag{width:18px;height:12px;border-radius:2px;display:block;flex:0 0 auto;}
 
 /* ---------- Stat cards ---------- */
 .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;}
@@ -726,14 +720,6 @@ input.invalid{border-color:var(--red) !important;}
 
 <div id="login-screen" class="login-screen">
   <div class="login-card">
-    <div class="lang-switch">
-      <button class="lang-btn" data-lang="en" type="button" aria-pressed="false" data-i18n-title="lang_english">
-        <span class="flag" data-flag="en"></span><span>EN</span>
-      </button>
-      <button class="lang-btn" data-lang="vi" type="button" aria-pressed="false" data-i18n-title="lang_vietnamese">
-        <span class="flag" data-flag="vi"></span><span>VI</span>
-      </button>
-    </div>
     <div class="login-logo"><span class="ico" data-icon="bot"></span></div>
     <h1>kwishtt</h1>
     <p class="login-sub" data-i18n="login_sub">Sign in to manage your voice system</p>
@@ -768,14 +754,6 @@ input.invalid{border-color:var(--red) !important;}
             <span class="ico" data-icon="copy"></span>
           </button>
         </span>
-        <div class="lang-switch">
-          <button class="lang-btn" data-lang="en" type="button" aria-pressed="false" data-i18n-title="lang_english">
-            <span class="flag" data-flag="en"></span><span>EN</span>
-          </button>
-          <button class="lang-btn" data-lang="vi" type="button" aria-pressed="false" data-i18n-title="lang_vietnamese">
-            <span class="flag" data-flag="vi"></span><span>VI</span>
-          </button>
-        </div>
         <button id="logout-btn" class="btn btn-ghost" type="button">
           <span class="ico" data-icon="logout"></span><span data-i18n="btn_logout">Logout</span>
         </button>
@@ -1043,7 +1021,6 @@ input.invalid{border-color:var(--red) !important;}
               <select id="tts-lang">
                 <option value="auto" data-i18n="opt_lang_auto">Auto-detect</option>
                 <option value="en">English</option>
-                <option value="vi">Tiếng Việt</option>
                 <option value="ru">Русский</option>
               </select>
             </label>
@@ -1205,7 +1182,6 @@ input.invalid{border-color:var(--red) !important;}
               <select id="vai-lang">
                 <option value="auto" data-i18n="opt_lang_auto">Auto-detect</option>
                 <option value="en">English</option>
-                <option value="vi">Tiếng Việt</option>
                 <option value="ru">Русский</option>
               </select>
             </label>
@@ -1507,8 +1483,7 @@ input.invalid{border-color:var(--red) !important;}
     power: svg('<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>')
   };
   var FLAGS = {
-    en: '<svg class="flag" viewBox="0 0 60 40" aria-hidden="true"><rect width="60" height="40" fill="#012169"/><path d="M0,0 L60,40 M60,0 L0,40" stroke="#ffffff" stroke-width="8"/><path d="M0,0 L60,40 M60,0 L0,40" stroke="#c8102e" stroke-width="4"/><path d="M30,0 L30,40 M0,20 L60,20" stroke="#ffffff" stroke-width="14"/><path d="M30,0 L30,40 M0,20 L60,20" stroke="#c8102e" stroke-width="8"/></svg>',
-    vi: '<svg class="flag" viewBox="0 0 60 40" aria-hidden="true"><rect width="60" height="40" fill="#da251d"/><polygon points="30,10 32.35,16.76 39.51,16.91 33.80,21.24 35.88,28.09 30,24 24.12,28.09 26.20,21.24 20.49,16.91 27.65,16.76" fill="#ffdd00"/></svg>'
+    en: '<svg class="flag" viewBox="0 0 60 40" aria-hidden="true"><rect width="60" height="40" fill="#012169"/><path d="M0,0 L60,40 M60,0 L0,40" stroke="#ffffff" stroke-width="8"/><path d="M0,0 L60,40 M60,0 L0,40" stroke="#c8102e" stroke-width="4"/><path d="M30,0 L30,40 M0,20 L60,20" stroke="#ffffff" stroke-width="14"/><path d="M30,0 L30,40 M0,20 L60,20" stroke="#c8102e" stroke-width="8"/></svg>'
   };
   function icon(name){
     return '<span class="ico">' + (ICONS[name] || '') + '</span>';
@@ -1531,7 +1506,6 @@ input.invalid{border-color:var(--red) !important;}
       title_show_password: 'Show password',
       title_hide_password: 'Hide password',
       lang_english: 'English',
-      lang_vietnamese: 'Tiếng Việt',
       err_wrong_password: 'Incorrect password.',
       err_enter_password: 'Please enter a password.',
       err_connect: 'Cannot connect to the server.',
@@ -1734,220 +1708,9 @@ input.invalid{border-color:var(--red) !important;}
       btn_add_quick_tokens: 'Add to list',
       msg_tokens_added: 'Added {n} token(s) to the list.',
       err_quickadd_empty: 'Paste at least one token into the quick-add box.'
-    },
-    vi: {
-      login_sub: 'Đăng nhập để quản lý hệ thống voice',
-      ph_password: 'Mật khẩu dashboard',
-      btn_login: 'Đăng nhập',
-      title_show_password: 'Hiện mật khẩu',
-      title_hide_password: 'Ẩn mật khẩu',
-      lang_english: 'English',
-      lang_vietnamese: 'Tiếng Việt',
-      err_wrong_password: 'Sai mật khẩu.',
-      err_enter_password: 'Vui lòng nhập mật khẩu.',
-      err_connect: 'Không kết nối được server.',
-      err_session_expired: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.',
-      stats_mode: 'Chế độ', stats_uptime: 'Thời gian chạy', stats_tokens: 'Tổng Token',
-      title_copy_tunnel: 'Copy URL tunnel', btn_copy: 'Copy', title_logout: 'Đăng xuất', btn_logout: 'Đăng xuất',
-      stat_total: 'Tổng số Bot', stat_online: 'Online', stat_in_voice: 'Trong Voice', stat_errors: 'Lỗi',
-      bots_title: 'Bot', tool_session: 'Phiên', tool_rename: 'Đổi tên', tool_chat: 'Chat', tool_sound: 'Phát', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Đổi tên bot', no_bots: 'Chưa có bot nào',
-      tab_messages: 'Tin nhắn', inbox_bots: 'Bot', inbox_conversations: 'Hội thoại', ph_inbox_search: 'Tìm hội thoại',
-      inbox_pick_bot: 'Chọn một bot.', inbox_no_chat: 'Chưa chọn hội thoại', inbox_no_convos: 'Chưa có hội thoại.',
-      inbox_no_bots: 'Không có bot ready.', inbox_load_older: 'Tải tin nhắn cũ hơn', inbox_empty_chat: 'Chưa có tin nhắn.',
-      ph_inbox_input: 'Nhập tin nhắn… (Enter để gửi, Shift+Enter xuống dòng)', inbox_group: 'Nhóm', inbox_you: 'Bạn',
-      inbox_new_dm: 'DM mới cho {bot} từ {who}', inbox_attachment: 'tệp', inbox_sticker: 'sticker', inbox_embed: 'embed',
-      tab_control: 'Điều khiển', tab_tokens: 'Token', tab_log: 'Nhật ký', tab_settings: 'Cài đặt', tab_hotkeys: 'Phím tắt',
-      hotkeys_title: 'Phím tắt', hotkeys_subtitle: 'Hoạt động khi tab dashboard này đang được chọn. Lưu trong trình duyệt này.',
-      hotkeys_hint: 'Bấm Đổi rồi nhấn phím mới (có thể kèm Ctrl / Alt / Shift / Cmd). Esc để huỷ, Backspace để xoá phím tắt. Phím không kèm Ctrl, Alt hoặc Cmd sẽ bị bỏ qua khi đang gõ trong ô nhập.',
-      btn_hotkeys_reset: 'Khôi phục mặc định', btn_hotkey_change: 'Đổi', btn_hotkey_cancel: 'Huỷ', hotkey_none: 'Chưa đặt', hotkey_press: 'Nhấn một phím…',
-      hk_ptt: 'Giữ để nói', hk_ptt_desc: 'Giữ phím trong lúc nói; thả ra để gửi cho bot (như nút Nói).',
-      hk_stop: 'Dừng âm thanh', hk_stop_desc: 'Dừng mọi thứ bot đang phát.',
-      hk_listen: 'Bật / tắt nghe trực tiếp', hk_listen_desc: 'Bắt đầu hoặc dừng nghe voice channel trong trình duyệt này.',
-      msg_hotkey_moved: 'Phím này đang dùng cho “{name}” — đã chuyển sang đây.', msg_hotkeys_reset: 'Đã khôi phục phím tắt mặc định.',
-      msg_listen_starting: 'Nghe trực tiếp: đang bắt đầu…',
-      controls_title: 'Điều khiển',
-      lbl_mode: 'Chế độ', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
-      lbl_channel_ids: 'Channel IDs', ph_channel_ids: 'VD: 123456789 987654321',
-      lbl_delay: 'Delay (giây)', lbl_leader: 'Số leader',
-      btn_start: 'START', btn_stop: 'STOP',
-      btn_mute_all: 'Tắt Mic', btn_unmute_all: 'Bật Mic', btn_deaf_all: 'Tắt Tai Nghe',
-      btn_undeaf_all: 'Bật Tai Nghe', btn_cam_on: 'Bật Cam', btn_cam_off: 'Tắt Cam',
-      btn_stream_on: 'Bật Stream', btn_stream_off: 'Tắt Stream',
-      lbl_stream: 'Luồng', title_toggle_stream: 'Bật/tắt phát trực tiếp',
-      lbl_rename: 'Nickname mới', ph_rename: 'Nhập nickname (reset = mặc định)', btn_rename_all: 'Đổi tên tất cả',
-      lbl_rename_guild: 'Server ID (tuỳ chọn)', ph_rename_guild: 'Cần khi bot không ở trong voice',
-      btn_rename_selected: 'Đổi tên bot đã chọn', lbl_rename_pick: 'Chọn bot để đổi tên',
-      btn_select_all: 'Chọn tất cả', btn_select_none: 'Bỏ chọn',
-      err_select_bots: 'Chọn ít nhất một bot.', confirm_rename_selected_msg: 'Đổi tên các bot đã chọn?',
-      btn_move: 'Di chuyển', btn_chat: 'Chat',
-      move_title: 'Di chuyển tới voice channel', move_loading: 'Đang tải danh sách kênh...', move_empty: 'Không có voice channel khả dụng.',
-      chat_title: 'Gửi tin nhắn', lbl_channel_id: 'ID kênh', ph_text_channel: 'ID kênh văn bản',
-      lbl_message: 'Nội dung', ph_message: 'Nội dung tin nhắn...', btn_send: 'Gửi',
-      chat_all_title: 'Chat All', btn_send_all: 'Gửi tất cả',
-      listen_title: 'Nghe trực tiếp', listen_hint: 'Nghe voice channel qua một bot, trực tiếp trên trình duyệt (trễ khoảng 0.2 s). Bot sẽ được bỏ deaf khi nghe.',
-      lbl_listen_bot: 'Nghe qua', btn_listen_start: 'Nghe', btn_listen_stop: 'Dừng nghe', lbl_listen_volume: 'Âm lượng',
-      listen_connecting: 'Đang kết nối…', listen_live: 'Trực tiếp', listen_waiting: 'Đang nghe — chưa ai nói.', listen_no_bots: 'Không có bot trong voice',
-      listen_mute: 'Tắt tiếng', listen_unmute: 'Bật tiếng', listen_bot_tag: 'bot', listen_ended: 'Đã dừng nghe.',
-      video_title: 'Video trực tiếp', btn_watch_camera: 'Camera', btn_watch_stream: 'Xem stream', btn_fullscreen: 'Toàn màn hình', btn_close_video: 'Đóng',
-      watch_connecting: 'Đang kết nối…', watch_live: 'Trực tiếp', watch_waiting: 'Đã kết nối — đang chờ hình…',
-      watch_no_picture: 'Chưa có hình. Video có thể mất vài giây để bắt đầu.', watch_ended: 'Video đã bị tắt.',
-      watch_camera_of: 'Camera — ', watch_stream_of: 'Stream — ',
-      dm_title: 'Tin nhắn riêng', dm_hint: 'Gửi tin nhắn riêng từ một bot. Bot phải chung server với người nhận (hoặc người đó cho phép DM từ mọi người).',
-      lbl_dm_bot: 'Gửi từ', lbl_dm_user: 'User ID', ph_dm_user: 'ID người dùng Discord, VD 123456789012345678', btn_dm_send: 'Gửi DM',
-      dm_no_bots: 'Không có bot ready', err_dm_user: 'User ID phải gồm 17–20 chữ số.', msg_dm_sent: 'Đã gửi DM.',
-      sb_title: 'Soundboard', sb_hint: 'Discord phát âm thanh cho cả kênh. Bấm để phát, 👂 để nghe thử tại đây.',
-      btn_sb_load: 'Làm mới', lbl_sb_search: 'Tìm', ph_sb_search: 'Lọc âm thanh theo tên',
-      sb_empty: 'Âm thanh tự tải khi có bot trong voice.',
-      lbl_sb_count: 'Lặp (lần)', lbl_sb_interval: 'Mỗi (s)', btn_sb_stop: 'Dừng',
-      sb_progress: '{name}: {done}/{total}', sb_progress_done: '{name}: xong {done}/{total}', msg_sb_started: 'Phát {total} lần trên {n} bot.', sb_server: 'Âm thanh của server — {name}', sb_default: 'Âm thanh mặc định của Discord',
-      sb_no_server: 'Server này chưa có âm thanh riêng.', sb_no_match: 'Không có âm thanh phù hợp.', msg_sb_played: 'Đã phát trên {n}/{total} bot.',
-      vai_title: 'Voice AI', vai_hint: 'Bot nghe trong voice, gửi lời nói cho Gemini kèm hướng dẫn của bạn rồi đọc câu trả lời.',
-      lbl_vai_bot: 'Bot nghe', btn_vai_start: 'Bắt đầu nghe', btn_vai_stop: 'Dừng nghe',
-      lbl_vai_key: 'Gemini API key', ph_vai_key: 'Key miễn phí tại aistudio.google.com', ph_vai_key_set: 'Đã lưu ({key}) — nhập để thay',
-      lbl_vai_model: 'Model', lbl_vai_instructions: 'Hướng dẫn (AI nên cư xử thế nào)',
-      ph_vai_instructions: 'VD: Bạn là Max, game thủ hay châm chọc. Chỉ trả lời khi ai đó gọi tên bạn.',
-      lbl_vai_users: 'Chỉ trả lời các user ID này (cách nhau bằng dấu phẩy, trống = mọi người)', lbl_vai_silence: 'Ngắt câu (s)',
-      lbl_vai_auto_reply: 'Trả lời bằng AI', hint_vai_auto_reply: 'Tắt = chỉ nghe (chế độ test)',
-      lbl_vai_save_clips: 'Lưu bản ghi', hint_vai_save_clips: 'File WAV trong voice_clips/ (50 file gần nhất)',
-      btn_vai_save: 'Lưu cấu hình', btn_vai_clear: 'Xoá hội thoại', vai_no_bots: 'Không có bot trong voice',
-      vai_empty: 'Chưa nghe thấy gì.', msg_vai_saved: 'Đã lưu cấu hình Voice AI.', msg_vai_on: 'Đã bắt đầu nghe.', msg_vai_off: 'Đã dừng nghe.',
-      vai_listening_badge: 'Đang nghe',
-      lbl_vai_stt: 'Nhận dạng giọng nói', opt_vai_stt_local: 'Trên máy này (miễn phí, không giới hạn)', opt_vai_stt_groq: 'Groq (100 lần/ngày miễn phí)',
-      lbl_vai_stt_model: 'Model local', opt_vai_stt_small: 'small — nhanh', opt_vai_stt_large: 'large-v3-turbo — chính xác hơn, chậm hơn (nên có GPU)',
-      lbl_vai_provider: 'Nhà cung cấp AI', opt_vai_groq: 'Groq (nhanh)', opt_vai_gemini: 'Gemini (gửi audio trực tiếp)',
-      lbl_vai_wake: 'Từ gọi (trống = trả lời mọi câu)', ph_vai_wake: 'VD: даш (khớp Даша, Дашуля, Дашенька)', lbl_vai_followup: 'Nói tiếp (s)',
-      lbl_vai_groq_key: 'Groq API key', ph_vai_groq_key: 'Key miễn phí tại console.groq.com',
-      lbl_vai_tts_engine: 'Bộ đọc', opt_vai_piper: 'Piper (offline, nhanh nhất)', opt_vai_edge: 'Edge neural (online)', opt_vai_system: 'Giọng hệ thống',
-      ph_vai_voice: 'trống = mặc định (Piper: ru_RU-denis-medium, Edge: ru-RU-DmitryNeural)',
-      audio_title: 'Phát âm thanh', lbl_audio_target: 'Phát bằng', opt_audio_all: 'Tất cả bot trong voice',
-      lbl_volume: 'Âm lượng (%)', lbl_tts_text: 'Nội dung đọc', ph_tts_text: 'Nhập nội dung bot sẽ nói...',
-      lbl_tts_voice: 'Giọng đọc (tuỳ chọn)', ph_tts_voice: 'VD: Samantha, Linh, Milena',
-      lbl_tts_lang: 'Ngôn ngữ', opt_lang_auto: 'Tự nhận diện',
-      btn_tts_mic: 'Nói', btn_tts_mic_stop: 'Gửi', hint_tts_mic: 'Bấm để nói, bấm lần nữa để gửi — hoặc giữ nút trong lúc nói',
-      lbl_tts_mic_auto: 'Phát ngay sau khi nói', hint_tts_mic_auto: 'Tắt = chỉ điền chữ vào ô để kiểm tra trước',
-      err_mic_insecure: 'Trình duyệt chỉ cho dùng micro trên https:// hoặc localhost. Hãy mở dashboard qua localhost hoặc link tunnel.',
-      err_mic_denied: 'Micro bị chặn. Hãy cho phép trong trình duyệt rồi thử lại.', err_mic_nothing: 'Không nghe được chữ nào — thử lại nhé.',
-      msg_mic_heard: 'Đã nghe: ',
-      btn_speak: 'Đọc', lbl_audio_file: 'File âm thanh (mp3, wav, ogg, m4a...)',
-      btn_play_file: 'Phát file', btn_play_all: 'Phát tất cả ({n})', btn_clear_files: 'Xoá danh sách', btn_play_one: 'Phát', btn_remove_file: 'Bỏ',
-      msg_playlist_started: 'Đang phát lần lượt {total} file trên {targets} bot.', msg_playlist_now: 'Đang phát {i}/{n}',
-      err_files_skipped: 'Bỏ qua {n} file: quá 25 MB hoặc không phải âm thanh.', msg_uploading: 'Đang tải lên {i}/{n}…',
-      btn_stop_audio: 'Dừng phát', btn_audio_bot: 'Âm thanh',
-      msg_audio_playing: 'Đang phát trên {n}/{total} bot.', msg_audio_stopped: 'Đã dừng phát trên {n} bot.',
-      err_audio_failed: 'Không bot nào phát được. Xem log console.',
-      err_enter_tts: 'Nhập nội dung cần đọc.', err_choose_file: 'Chọn file âm thanh.',
-      err_file_too_big: 'File âm thanh tối đa 25 MB.', lbl_playing: 'Đang phát',
-      reaction_title: 'Reaction Tin Nhắn Discord',
-      lbl_message_link: 'Link tin nhắn Discord', ph_snowflake: 'VD: 123456789012345678',
-      ph_reaction_link: 'https://discord.com/channels/.../.../...',
-      btn_send_reaction: 'Thả emoji đầu tiên trong tin nhắn',
-      err_reaction_link_invalid: 'Dán link tin nhắn Discord hợp lệ.',
-      err_reaction_no_emoji: 'Tin nhắn đó không có emoji nào để thả.',
-      err_reaction_fetch_failed: 'Không lấy được tin nhắn đó. Kiểm tra lại link và quyền của bot.',
-      msg_reaction_sent: 'Đã thả {emoji} bằng {n} bot.',
-      msg_reaction_none: 'Không có bot nào thả reaction. Kiểm tra lại link và quyền của bot.',
-      log_title: 'Log Console', btn_clear_logs: 'Xóa log',
-      token_title: 'Quản lý Token', token_count: 'Đang quản lý {n} tokens',
-      btn_save_tokens: 'Lưu Token', ph_tokens: 'Mỗi dòng một token...',
-      lbl_mic: 'Mic', lbl_deaf: 'Tai nghe', lbl_cam: 'Cam',
-      title_toggle_mute: 'Bật/tắt mic', title_toggle_deaf: 'Bật/tắt tai nghe', title_toggle_cam: 'Bật/tắt camera',
-      status_voice: 'VOICE', status_ready: 'SẴN SÀNG', status_error: 'LỖI', status_connecting: 'ĐANG KẾT NỐI',
-      mode_idle: 'chờ', mode_normal: 'normal', mode_auto_room: 'auto_room',
-      msg_enter_channel: 'Nhập ít nhất một channel ID.',
-      err_enter_nickname: 'Nhập nickname mới.',
-      err_request_failed: 'Yêu cầu thất bại, vui lòng thử lại.',
-      err_server_error: 'Lỗi máy chủ (500). Vui lòng thử lại.',
-      msg_started_normal: 'Đã bắt đầu chế độ normal với {n} channel.',
-      msg_started_auto: 'Đã bắt đầu chế độ auto_room tại lobby {id} với {n} leader.',
-      msg_stopped: 'Đã dừng tất cả bots.',
-      msg_sent_command: '{action}: {n} bot.',
-      msg_renamed: 'Đã đổi tên {n} bot.',
-      msg_no_bots: 'Không có bot nào bị ảnh hưởng.',
-      msg_moved: 'Đã di chuyển {n} bot.',
-      msg_chat_sent: 'Đã gửi tin nhắn.',
-      msg_chat_all_sent: 'Đã gửi bằng {n} bot.',
-      err_enter_message: 'Nhập nội dung tin nhắn.',
-      err_enter_channel_id: 'Nhập ID kênh văn bản.',
-      msg_not_logged_in: 'Chưa đăng nhập',
-      msg_copied: 'Đã copy tunnel URL.', msg_copy_failed: 'Không copy được URL.',
-      msg_tokens_saved: 'Đã lưu {n} tokens.', msg_logs_cleared: 'Đã xóa log.',
-      msg_saved: 'Đã lưu thành công.',
-      confirm_title: 'Xác nhận hành động',
-      confirm_stop_msg: 'Dừng toàn bộ bot và ngắt kết nối khỏi voice?',
-      confirm_save_tokens_msg: 'Lưu tokens vào file? Nội dung cũ sẽ được sao lưu vào tokens.txt.bak.',
-      confirm_rename_all_msg: 'Đổi tên toàn bộ bot đang online?',
-      btn_confirm: 'Xác nhận', btn_cancel: 'Hủy',
-      title_clear_logs: 'Xóa log',
-      settings_title: 'Cài đặt',
-      settings_subtitle: 'Webhook và thông báo',
-      settings_group_webhook: 'Webhook',
-      settings_webhook: 'URL Webhook Discord',
-      settings_webhook_hint: 'Giữ nguyên giá trị đã che để giữ webhook đã lưu. Xóa nội dung rồi lưu để xóa webhook.',
-      settings_webhook_saved: 'Đã lưu webhook',
-      settings_webhook_none: 'Chưa lưu webhook',
-      btn_clear_webhook: 'Xóa webhook',
-      ph_webhook: 'https://discord.com/api/webhooks/...',
-      settings_group_notify: 'Thông báo & tự động hóa',
-      settings_auto_filter: 'Tự động lọc token lỗi khi START',
-      settings_auto_filter_hint: 'Loại bỏ token không hợp lệ hoặc hết hạn trước khi khởi động bot.',
-      btn_save_settings: 'Lưu cài đặt',
-      msg_settings_saved: 'Đã lưu cài đặt.',
-      err_settings_save: 'Không lưu được cài đặt. Vui lòng thử lại.',
-      btn_filter_tokens: 'Lọc token lỗi hết hạn',
-      filter_running: 'Đang lọc token…',
-      confirm_filter_msg: 'Kiểm tra toàn bộ token ngay? Token không hợp lệ hoặc hết hạn sẽ bị loại khỏi danh sách và chuyển vào dead_tokens.txt. Token bị khóa được giữ trong danh sách nhưng không dùng để khởi động. Token không kiểm tra được do lỗi mạng sẽ được giữ lại.',
-      msg_filter_done: 'Đã lọc xong: {valid} hợp lệ, {invalid} lỗi đã loại, {locked} bị khóa được giữ lại, {unknown} không rõ được giữ lại.',
-      health_total: 'Tổng', health_valid: 'Hợp lệ', health_invalid: 'Không hợp lệ',
-      health_unknown: 'Chưa rõ', health_unchecked: 'Chưa kiểm tra', health_locked: 'Bị khóa',
-      health_last_checked: 'Kiểm tra cuối',
-      invalid_tokens_title: 'Token không hợp lệ ({n})',
-      nonvalid_tokens_title: 'Token lỗi / bị khóa ({n})',
-      invalid_tokens_hint: 'Token không hợp lệ được giữ trong dead_tokens.txt để xem lại. Token bị khóa vẫn nằm trong danh sách nhưng không dùng để khởi động.',
-      token_empty: 'Chưa có token nào.',
-      token_edit_hint: 'Token đầy đủ — mỗi dòng một token',
-      settings_enable_tunnel: 'Bật tunnel',
-      settings_enable_tunnel_hint: 'Khởi động tunnel Cloudflare và mở URL dashboard công khai.',
-      settings_auto_start: 'Tự động khởi động bot',
-      settings_auto_start_hint: 'Tự động chạy bot khi server khởi động, dùng cấu hình đã lưu.',
-      title_restart_tunnel: 'Khởi động lại tunnel',
-      btn_restart_tunnel: 'Khởi động lại tunnel',
-      msg_tunnel_restarted: 'Đã khởi động lại tunnel. Link mới sẽ được gửi qua webhook/DM.',
-      err_tunnel_restart_failed: 'Không khởi động lại được tunnel. Vui lòng thử lại.',
-      settings_group_danger: 'Vùng nguy hiểm',
-      lbl_current_password: 'Mật khẩu hiện tại',
-      lbl_new_password: 'Mật khẩu mới',
-      ph_current_password: 'Mật khẩu hiện tại',
-      ph_new_password: 'Mật khẩu mới',
-      btn_change_password: 'Đổi mật khẩu',
-      msg_password_changed: 'Đã đổi mật khẩu thành công.',
-      err_current_password_wrong: 'Mật khẩu hiện tại không đúng.',
-      err_password_change_failed: 'Không đổi được mật khẩu. Vui lòng thử lại.',
-      err_enter_current_password: 'Nhập mật khẩu hiện tại.',
-      err_enter_new_password: 'Nhập mật khẩu mới.',
-      settings_restart_hint: 'Khởi động lại dashboard sẽ ngắt bot và tunnel trong giây lát. Trang này sẽ tự kết nối lại.',
-      btn_restart_dashboard: 'Khởi động lại dashboard',
-      confirm_restart_msg: 'Khởi động lại dashboard server? Bot và tunnel sẽ bị ngắt trong giây lát, trang này sẽ tự kết nối lại.',
-      msg_server_restarting: 'Server đang khởi động lại…',
-      msg_restart_started: 'Đã yêu cầu khởi động lại dashboard. Đang kết nối lại…',
-      err_restart_failed: 'Không khởi động lại được dashboard. Vui lòng thử lại.',
-      sys_title: 'Hệ thống',
-      sys_uptime: 'Uptime tiến trình',
-      sys_load: 'Load / CPU',
-      sys_ram: 'RAM đã dùng',
-      sys_disk_free: 'Ổ đĩa trống',
-      sys_python: 'Phiên bản Python',
-      btn_download_logs: 'Tải log',
-      title_download_logs: 'Tải log (.txt)',
-      msg_logs_downloaded: 'Đã tải file log.',
-      err_logs_empty: 'Chưa có log nào để tải.',
-      token_quickadd_title: 'Thêm token nhanh',
-      token_quickadd_hint: 'Dán token vào đây (mỗi dòng một token). Token sẽ được gộp vào danh sách hiện tại khi bấm Thêm hoặc Lưu.',
-      btn_add_quick_tokens: 'Thêm vào danh sách',
-      msg_tokens_added: 'Đã thêm {n} token vào danh sách.',
-      err_quickadd_empty: 'Dán ít nhất một token vào ô thêm token nhanh.'
     }
   };
-  var lang = localStorage.getItem('mgl_lang') === 'vi' ? 'vi' : 'en';
+  var lang = 'en';
   function t(key){
     var table = I18N[lang] || I18N.en;
     return table[key] || I18N.en[key] || key;
@@ -2113,11 +1876,6 @@ input.invalid{border-color:var(--red) !important;}
     document.querySelectorAll('[data-i18n-title]').forEach(function(el){
       el.setAttribute('title', t(el.getAttribute('data-i18n-title')));
     });
-    document.querySelectorAll('.lang-btn').forEach(function(btn){
-      var active = btn.getAttribute('data-lang') === lang;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
     updatePasswordToggle();
     if (loginErrorKey) { loginError.textContent = t(loginErrorKey); }
     setTokenCount(lastTokenCount);
@@ -2129,14 +1887,6 @@ input.invalid{border-color:var(--red) !important;}
     if (hotkeysReady) { renderHotkeys(); }
     if (typeof audioItems !== 'undefined' && audioItems) { renderAudioFiles(); }
   }
-  document.addEventListener('click', function(event){
-    var btn = event.target.closest('.lang-btn');
-    if (!btn) { return; }
-    lang = btn.getAttribute('data-lang') === 'vi' ? 'vi' : 'en';
-    localStorage.setItem('mgl_lang', lang);
-    applyLanguage();
-  });
-
   /* ---------- Password toggle ---------- */
   function updatePasswordToggle(){
     var visible = passwordInput.type === 'text';
@@ -2684,7 +2434,7 @@ input.invalid{border-color:var(--red) !important;}
     if (!value) { return ''; }
     var d = new Date(value);
     if (isNaN(d.getTime())) { return String(value); }
-    try { return d.toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US'); }
+    try { return d.toLocaleString('en-US'); }
     catch (err) { return String(value); }
   }
   function renderTokensHealth(health){
@@ -4438,7 +4188,7 @@ input.invalid{border-color:var(--red) !important;}
   var sbData = null, sbPreview = null, sbLoading = false, sbPollTimer = null;
   var sbCount = $('sb-count'), sbInterval = $('sb-interval'), sbStop = $('sb-stop'), sbProgress = $('sb-progress');
   var SB_CACHE_KEY = 'mgl_soundboard_cache', SB_OPTS_KEY = 'mgl_soundboard_opts';
-  // Âm thanh mặc định của Discord (cố định) — hiện ngay, không cần tải.
+  // Discord default sounds (fixed) - shown immediately, no fetch needed.
   var SB_DEFAULTS = [
     {sound_id: '1', name: 'quack', emoji_name: '🦆'},
     {sound_id: '2', name: 'airhorn', emoji_name: '🔊'},
@@ -4493,7 +4243,7 @@ input.invalid{border-color:var(--red) !important;}
     }
     sbTarget.value = current;
     if (sbTarget.value !== current) { sbTarget.value = ''; }
-    // Tự tải (và làm mới cache) lần đầu có bot trong voice.
+    // Auto-fetch (and refresh the cache) the first time a bot is in voice.
     var anyInVoice = bots.some(function(bot){ return bot.id && bot.is_in_voice; });
     if (anyInVoice && !sbFetchedOnce) { sbFetchedOnce = true; loadSoundboard(true); }
   }

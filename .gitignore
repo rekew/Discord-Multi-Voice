@@ -35,7 +35,7 @@ logs/
 .DS_Store
 Thumbs.db
 
-# Audio upload/TTS tạm
+# Temporary audio uploads/TTS
 audio_cache/
 
 # Voice AI

@@ -16,8 +16,8 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 PROJECT_DIR = Path(__file__).resolve().parent
-# Dữ liệu riêng của người dùng (.env, token, state, log, model...). Mặc định là
-# thư mục project; Docker đặt DATA_DIR=/data (volume) để giữ qua các lần update.
+# User data (.env, tokens, state, logs, models...). Defaults to the
+# project folder; Docker sets DATA_DIR=/data (a volume) so it survives updates.
 DATA_DIR = Path(os.getenv("DATA_DIR") or PROJECT_DIR)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 ENV_FILE = DATA_DIR / ".env"
@@ -31,7 +31,7 @@ def _env_int(name: str, default: int) -> int:
     try:
         return int(value)
     except ValueError:
-        logger.warning("Giá trị %s không hợp lệ; dùng mặc định %d", name, default)
+        logger.warning("Invalid value for %s; using default %d", name, default)
         return default
 
 
@@ -47,7 +47,7 @@ def _env_bool(name: str, default: bool) -> bool:
     if normalized in {"0", "false", "no", "off"}:
         return False
 
-    logger.warning("Giá trị %s không hợp lệ; dùng mặc định %s", name, default)
+    logger.warning("Invalid value for %s; using default %s", name, default)
     return default
 
 
@@ -59,13 +59,13 @@ def first_run_setup() -> None:
     password = os.getenv("DASHBOARD_PASSWORD", "").strip()
     if not password:
         if sys.stdin is not None and sys.stdin.isatty():
-            password = getpass.getpass("Đặt mật khẩu dashboard: ")
+            password = getpass.getpass("Set a dashboard password: ")
         else:
-            # Không có terminal (Docker/service): tạo mật khẩu ngẫu nhiên và in ra log.
+            # No terminal (Docker/service): generate a random password and print it to the log.
             password = secrets.token_urlsafe(9)
             logger.warning(
-                "Chưa đặt DASHBOARD_PASSWORD — đã tạo mật khẩu dashboard: %s "
-                "(đổi trong Settings hoặc file %s)", password, ENV_FILE,
+                "DASHBOARD_PASSWORD not set — generated a dashboard password: %s "
+                "(change it in Settings or in %s)", password, ENV_FILE,
             )
     jwt_secret = secrets.token_hex(32)
     ENV_FILE.write_text(
@@ -75,8 +75,8 @@ def first_run_setup() -> None:
     try:
         os.chmod(ENV_FILE, 0o600)
     except OSError as exc:
-        logger.warning("Không đặt được quyền 0o600 cho %s: %s", ENV_FILE, exc)
-    logger.info("Đã tạo file cấu hình môi trường lần đầu tại %s", ENV_FILE)
+        logger.warning("Could not set 0o600 permissions on %s: %s", ENV_FILE, exc)
+    logger.info("Created the environment file for the first time at %s", ENV_FILE)
 
 
 @dataclass
@@ -121,30 +121,30 @@ class AppConfig:
 
 
 def load_start_state() -> dict | None:
-    """Đọc payload START đã lưu (``dashboard_state.json``); lỗi/thiếu = None."""
+    """Read the saved START payload (``dashboard_state.json``); None if missing/broken."""
     try:
         if not START_STATE_FILE.exists():
             return None
         data = json.loads(START_STATE_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.warning("Không đọc được %s: %s", START_STATE_FILE, exc)
+        logger.warning("Could not read %s: %s", START_STATE_FILE, exc)
         return None
     if not isinstance(data, dict):
-        logger.warning("Định dạng %s không hợp lệ; bỏ qua.", START_STATE_FILE)
+        logger.warning("Invalid format in %s; ignoring it.", START_STATE_FILE)
         return None
     return data
 
 
 def save_start_state(payload: dict) -> None:
-    """Lưu payload START thành công để auto-start sau restart (best-effort)."""
+    """Save a successful START payload to auto-start after a restart (best-effort)."""
     try:
         START_STATE_FILE.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        logger.info("Đã lưu trạng thái START vào %s", START_STATE_FILE)
+        logger.info("Saved START state to %s", START_STATE_FILE)
     except OSError as exc:
-        logger.warning("Không lưu được %s: %s", START_STATE_FILE, exc)
+        logger.warning("Could not save %s: %s", START_STATE_FILE, exc)
 
 
 first_run_setup()

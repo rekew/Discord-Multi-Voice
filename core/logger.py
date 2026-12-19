@@ -1,8 +1,8 @@
 """WebSocket log handler that buffers and streams application logs.
 
-Ngoài buffer in-memory cho WebSocket, log còn được ghi bền vào
-``logs/dashboard.log`` (xoay vòng) để lịch sử sống sót qua restart,
-đặc biệt khi chạy bằng systemd trên VPS.
+Besides the in-memory buffer for the WebSocket, logs are also written to
+``logs/dashboard.log`` (rotating) so history survives restarts,
+especially when running under systemd on a VPS.
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ class WebSocketLogHandler(logging.Handler):
         try:
             future.result()
         except Exception as exc:
-            _internal_logger.error("WebSocket log listener thất bại: %s", exc)
+            _internal_logger.error("WebSocket log listener failed: %s", exc)
 
 
 log_handler = WebSocketLogHandler()
@@ -111,7 +111,7 @@ file_log_handler: RotatingFileHandler | None = None
 
 
 def _configure_file_handler() -> RotatingFileHandler | None:
-    """Gắn RotatingFileHandler vào ``logs/dashboard.log`` (best-effort)."""
+    """Attach a RotatingFileHandler to ``logs/dashboard.log`` (best-effort)."""
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         handler = RotatingFileHandler(
@@ -128,8 +128,8 @@ def _configure_file_handler() -> RotatingFileHandler | None:
             )
         )
         return handler
-    except Exception as exc:  # không có file log vẫn chạy được bằng WS buffer
-        _internal_logger.warning("Không mở được file log %s: %s", LOG_FILE, exc)
+    except Exception as exc:  # without a log file we still run with the WS buffer
+        _internal_logger.warning("Could not open log file %s: %s", LOG_FILE, exc)
         return None
 
 
@@ -155,7 +155,7 @@ def _configure_root_logger() -> None:
     logging.getLogger("discord.gateway").setLevel(logging.WARNING)
     for name in ("discord.voice_state", "discord.voice_client", "discord.player"):
         logging.getLogger(name).setLevel(logging.WARNING)
-    # Voice AI: tải model (Hugging Face) và Whisper log mỗi request ở INFO.
+    # Voice AI: model downloads (Hugging Face) and Whisper log every request at INFO.
     for name in ("httpx", "httpx2", "httpcore", "huggingface_hub", "faster_whisper", "filelock"):
         logging.getLogger(name).setLevel(logging.WARNING)
 

@@ -1,8 +1,8 @@
-"""Thông báo link tunnel mới qua Discord webhook.
+"""Announce new tunnel links through a Discord webhook.
 
-``dashboard.py`` đăng ký ``notify_new_url`` làm callback cho tunnel manager.
-Mọi lỗi đều được nuốt (log ra ``app_logger``) để không bao giờ làm crash
-quá trình khởi động.
+``dashboard.py`` registers ``notify_new_url`` as the tunnel manager callback.
+Every error is swallowed (and logged to ``app_logger``) so it can never crash
+startup.
 """
 
 from __future__ import annotations
@@ -24,28 +24,28 @@ _notified_urls: set[str] = set()
 
 
 async def notify_new_url(url: str) -> None:
-    """Gửi link tunnel mới lên webhook (một lần/URL/process)."""
+    """Send a new tunnel link to the webhook (once per URL per process)."""
     if not url or url in _notified_urls:
         return
     _notified_urls.add(url)
     try:
         await _send_webhook_notification(url)
-    except Exception as exc:  # không bao giờ làm crash startup
-        app_logger.error("Thông báo link tunnel mới thất bại: %s", exc)
+    except Exception as exc:  # never crash startup
+        app_logger.error("Announcing the new tunnel link failed: %s", exc)
 
 
 async def _send_webhook_notification(url: str) -> bool:
-    """POST link mới lên Discord webhook (embed, timeout 10s, thử lại 1 lần)."""
+    """POST the new link to the Discord webhook (embed, 10 s timeout, one retry)."""
     webhook_url = (getattr(config, "webhook_url", "") or "").strip()
     if not webhook_url:
-        app_logger.info("Chưa cấu hình WEBHOOK_URL; bỏ qua thông báo webhook.")
+        app_logger.info("WEBHOOK_URL not configured; skipping webhook notification.")
         return False
 
     payload: dict[str, Any] = {
         "content": url,
         "embeds": [
             {
-                "title": "Discord Voice — link dashboard mới",
+                "title": "Discord Voice — new dashboard link",
                 "description": url,
                 "color": 0x5865F2,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -63,7 +63,7 @@ async def _send_webhook_notification(url: str) -> bool:
                 ) as response:
                     if 200 <= response.status < 300:
                         app_logger.info(
-                            "Đã gửi link tunnel mới lên Discord webhook (HTTP %d)",
+                            "Sent the new tunnel link to the Discord webhook (HTTP %d)",
                             response.status,
                         )
                         return True
@@ -73,7 +73,7 @@ async def _send_webhook_notification(url: str) -> bool:
                     except Exception:
                         body = ""
                     app_logger.warning(
-                        "Webhook trả HTTP %d (lần %d/%d): %s",
+                        "Webhook returned HTTP %d (attempt %d/%d): %s",
                         response.status,
                         attempt,
                         WEBHOOK_MAX_ATTEMPTS,
@@ -81,7 +81,7 @@ async def _send_webhook_notification(url: str) -> bool:
                     )
         except Exception as exc:
             app_logger.warning(
-                "Gửi webhook thất bại (lần %d/%d): %s",
+                "Webhook request failed (attempt %d/%d): %s",
                 attempt,
                 WEBHOOK_MAX_ATTEMPTS,
                 exc,
@@ -90,7 +90,7 @@ async def _send_webhook_notification(url: str) -> bool:
         if attempt < WEBHOOK_MAX_ATTEMPTS:
             await asyncio.sleep(WEBHOOK_RETRY_DELAY_SECONDS)
 
-    app_logger.error("Không gửi được thông báo webhook sau %d lần thử.", WEBHOOK_MAX_ATTEMPTS)
+    app_logger.error("Could not send the webhook notification after %d attempts.", WEBHOOK_MAX_ATTEMPTS)
     return False
 
 

@@ -273,7 +273,7 @@ class StreamConnection(VoiceConnectionState):
         with contextlib.suppress(BaseException):
             await connecting
         if self.ended.is_set():
-            raise RuntimeError(f"Discord từ chối xem stream: {self.end_reason}")
+            raise RuntimeError(f"Discord refused to let us watch the stream: {self.end_reason}")
         raise asyncio.TimeoutError
 
     async def close(self) -> None:
@@ -357,14 +357,14 @@ class VideoFeed:
                 try:
                     await conn.open()
                 except asyncio.TimeoutError:
-                    raise RuntimeError("Không kết nối được tới stream (hết thời gian chờ)") from None
+                    raise RuntimeError("Could not connect to the stream (timed out)") from None
                 await _wait_dave(conn)
                 self.conn = conn
                 self.receiver = VideoReceiver(conn, self.user_id, self._on_jpeg, any_ssrc=True)
             else:
                 conn = vc._connection
                 if not getattr(conn, "_mgl_video_ready", False):
-                    raise RuntimeError("Kết nối voice của bot cũ hơn bản hỗ trợ video — hãy cho bot vào lại voice")
+                    raise RuntimeError("The bot's voice connection predates video support — make the bot rejoin voice")
                 self.conn = conn
                 self.receiver = VideoReceiver(conn, self.user_id, self._on_jpeg)
             self.receiver.start()
@@ -394,7 +394,7 @@ class VideoFeed:
     async def stop(self) -> None:
         if self.receiver is not None:
             self.receiver.stop()
-            app_logger.info("Dừng nhận video (%s của %s): %s", self.kind, self.user_id, self.receiver.stats)
+            app_logger.info("Stopped receiving video (%s of %s): %s", self.kind, self.user_id, self.receiver.stats)
             self.receiver = None
         if self.stream_conn is not None:
             await self.stream_conn.close()
@@ -434,11 +434,11 @@ async def _release_feed(feed: VideoFeed) -> None:
 async def watch_video(websocket: WebSocket, bot_id: str, user_id: int, kind: str) -> None:
     bot = bot_manager._find_bot(bot_id)
     if bot is None or not bot.is_ready():
-        await websocket.send_json({"type": "error", "message": "Bot không tồn tại hoặc chưa ready"})
+        await websocket.send_json({"type": "error", "message": "Bot not found or not ready"})
         return
     live, channel = _is_live(bot, user_id, kind)
     if channel is None:
-        await websocket.send_json({"type": "error", "message": "Bot chưa ở trong voice channel"})
+        await websocket.send_json({"type": "error", "message": "Bot is not in a voice channel"})
         return
     if not live:
         await websocket.send_json({"type": "ended", "reason": "not_live"})
@@ -450,7 +450,7 @@ async def watch_video(websocket: WebSocket, bot_id: str, user_id: int, kind: str
         feed = await _acquire_feed(bot, user_id, kind, channel)
     except Exception as exc:
         reason = str(exc) or type(exc).__name__
-        app_logger.warning("Không xem được video của %s qua %s: %s", user_id, bot.user, reason)
+        app_logger.warning("Could not watch video of %s through %s: %s", user_id, bot.user, reason)
         with contextlib.suppress(Exception):
             await websocket.send_json({"type": "error", "message": reason})
         return
@@ -473,7 +473,7 @@ async def watch_video(websocket: WebSocket, bot_id: str, user_id: int, kind: str
         feed.sinks.add(sink)
         if feed.last_jpeg:
             _deliver(feed.last_jpeg)  # show the current picture right away
-        app_logger.info("Bắt đầu xem %s của %s qua %s (%d người xem)", label, name, bot.user, feed.viewers)
+        app_logger.info("Watching %s of %s through %s (%d viewer(s))", label, name, bot.user, feed.viewers)
         await websocket.send_json({"type": "ready", "kind": kind, "name": name})
 
         async def writer() -> None:
@@ -499,7 +499,7 @@ async def watch_video(websocket: WebSocket, bot_id: str, user_id: int, kind: str
                 if (not warned and receiver is not None and feed.last_jpeg is None
                         and time.monotonic() - joined > WAITING_AFTER):
                     warned = True
-                    app_logger.info("Chưa nhận được hình (%s của %s): %s", label, name, receiver.stats)
+                    app_logger.info("No picture yet (%s of %s): %s", label, name, receiver.stats)
                     if feed.stream_conn is not None:
                         app_logger.info("Stream E2EE status: %s", feed.stream_conn.dave_status())
                     await websocket.send_json({"type": "waiting"})
@@ -528,4 +528,4 @@ async def watch_video(websocket: WebSocket, bot_id: str, user_id: int, kind: str
     finally:
         feed.sinks.discard(sink)
         await _release_feed(feed)
-        app_logger.info("Dừng xem %s của %s", label, name)
+        app_logger.info("Stopped watching %s of %s", label, name)

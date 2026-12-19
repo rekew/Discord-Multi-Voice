@@ -1,4 +1,4 @@
-"""FastAPI router cung cấp REST API cho dashboard."""
+"""FastAPI router providing the REST API for the dashboard."""
 
 from __future__ import annotations
 
@@ -36,13 +36,13 @@ router: APIRouter = APIRouter(prefix="/api")
 # Request models
 # -----------------------------------------------------------------------------
 class LoginBody(BaseModel):
-    """Body cho endpoint đăng nhập."""
+    """Body for the login endpoint."""
 
     password: str
 
 
 class StartBody(BaseModel):
-    """Body khởi động bot ở chế độ normal hoặc auto_room."""
+    """Body to start bots in normal or auto_room mode."""
 
     mode: Literal["normal", "auto_room"]
     channel_ids: list[str] = Field(default_factory=list)
@@ -51,7 +51,7 @@ class StartBody(BaseModel):
 
 
 class ToggleBody(BaseModel):
-    """Body bật/tắt mic, deaf, video hoặc stream cho một hoặc toàn bộ bot."""
+    """Body to toggle mic, deaf, video or stream for one or all bots."""
 
     bot_id: str | None = None
     mute: bool | None = None
@@ -61,7 +61,7 @@ class ToggleBody(BaseModel):
 
 
 class RenameBody(BaseModel):
-    """Body đổi nickname cho một hoặc toàn bộ bot."""
+    """Body to change the nickname of one or all bots."""
 
     bot_id: str | None = None
     bot_ids: list[str] | None = None
@@ -70,17 +70,17 @@ class RenameBody(BaseModel):
 
 
 class MoveBody(BaseModel):
-    """Body di chuyển bot tới voice channel khác."""
+    """Body to move a bot to another voice channel."""
 
     target_channel_id: str
     bot_ids: list[str] | None = None
 
 
 class ReactionBody(BaseModel):
-    """Body thả reaction vào một tin nhắn.
+    """Body to add a reaction to a message.
 
-    ``emoji`` rỗng/trống mặc định nghĩa là tự động dùng emoji đầu tiên
-    xuất hiện trong tin nhắn đích.
+        An empty ``emoji`` defaults to automatically using the first emoji
+        that appears in the target message.
     """
 
     channel_id: str
@@ -89,13 +89,13 @@ class ReactionBody(BaseModel):
 
 
 class TokensBody(BaseModel):
-    """Body cập nhật danh sách token."""
+    """Body to update the token list."""
 
     tokens: list[str]
 
 
 class ChatSingleBody(BaseModel):
-    """Body gửi tin nhắn bằng một bot."""
+    """Body to send a message with one bot."""
 
     bot_id: str
     channel_id: str
@@ -103,17 +103,17 @@ class ChatSingleBody(BaseModel):
 
 
 class TtsBody(BaseModel):
-    """Body đọc văn bản thành giọng nói trong voice."""
+    """Body to read text aloud in voice."""
 
     text: str
     bot_id: str | None = None
     voice: str | None = None
-    language: Literal["auto", "en", "vi", "ru"] = "auto"
+    language: Literal["auto", "en", "ru"] = "auto"
     volume: float = 1.0
 
 
 class VoiceAIConfigBody(BaseModel):
-    """Body cập nhật cấu hình Voice AI (trường thiếu = giữ nguyên)."""
+    """Body to update Voice AI config (missing fields = keep as-is)."""
 
     provider: Literal["groq", "gemini"] | None = None
     groq_api_key: str | None = None
@@ -130,21 +130,21 @@ class VoiceAIConfigBody(BaseModel):
     allowed_user_ids: list[str] | None = None
     auto_reply: bool | None = None
     save_clips: bool | None = None
-    tts_language: Literal["auto", "en", "vi", "ru"] | None = None
+    tts_language: Literal["auto", "en", "ru"] | None = None
     tts_voice: str | None = Field(default=None, max_length=100)
     volume: float | None = Field(default=None, ge=0.0, le=2.0)
     silence_seconds: float | None = Field(default=None, ge=0.3, le=5.0)
 
 
 class VoiceAIListenBody(BaseModel):
-    """Body bật/tắt nghe voice cho một bot."""
+    """Body to toggle voice listening for one bot."""
 
     bot_id: str
     enabled: bool
 
 
 class SoundboardPlayBody(BaseModel):
-    """Body phát soundboard (bot_id trống = mọi bot trong voice)."""
+    """Body to play a soundboard sound (empty bot_id = all bots in voice)."""
 
     sound_id: str = Field(pattern=r"^\d{1,20}$")
     source_guild_id: str | None = Field(default=None, pattern=r"^\d{1,20}$")
@@ -155,13 +155,13 @@ class SoundboardPlayBody(BaseModel):
 
 
 class AudioStopBody(BaseModel):
-    """Body dừng phát âm thanh (bot_id trống = toàn bộ bot)."""
+    """Body to stop audio playback (empty bot_id = all bots)."""
 
     bot_id: str | None = None
 
 
 class ChatAllBody(BaseModel):
-    """Body gửi tin nhắn bằng toàn bộ bot ready."""
+    """Body to send a message with every ready bot."""
 
     channel_id: str
     message: str
@@ -169,7 +169,7 @@ class ChatAllBody(BaseModel):
 
 
 class DirectMessageBody(BaseModel):
-    """Body gửi tin nhắn riêng (DM) từ một bot tới một user."""
+    """Body to send a direct message (DM) from one bot to a user."""
 
     bot_id: str
     user_id: str
@@ -177,13 +177,13 @@ class DirectMessageBody(BaseModel):
 
 
 class DmReplyBody(BaseModel):
-    """Body trả lời trong một hội thoại DM có sẵn."""
+    """Body to reply within an existing DM conversation."""
 
     message: str = Field(min_length=1, max_length=2000)
 
 
 class SettingsBody(BaseModel):
-    """Body cập nhật cấu hình tùy chọn (trường thiếu = giữ nguyên)."""
+    """Body to update the options config (missing fields = keep as-is)."""
 
     webhook_url: str | None = None
     auto_filter_tokens: bool | None = None
@@ -192,7 +192,7 @@ class SettingsBody(BaseModel):
 
 
 class PasswordBody(BaseModel):
-    """Body đổi mật khẩu dashboard."""
+    """Body to change the dashboard password."""
 
     current_password: str
     new_password: str
@@ -202,36 +202,36 @@ class PasswordBody(BaseModel):
 # Helpers
 # -----------------------------------------------------------------------------
 def _parse_int(value: str, field_name: str) -> int:
-    """Đổi chuỗi ID sang int, trả lỗi 400 nếu không hợp lệ."""
+    """Convert an ID string to int, returning a 400 error if invalid."""
     try:
         return int(value)
     except (TypeError, ValueError):
         raise HTTPException(
-            status_code=400, detail=f"{field_name} không hợp lệ: {value}"
+            status_code=400, detail=f"Invalid {field_name}: {value}"
         )
 
 
 def _mask_token(token: str) -> str:
-    """Che token để hiển thị an toàn trên dashboard."""
+    """Mask a token for safe display on the dashboard."""
     return f"{token[:6]}..."
 
 
 def _chmod_secret(path: Any) -> None:
-    """Đặt quyền 0o600 cho file secret (.env) — best-effort, không raise."""
+    """Set 0o600 permissions on a secret file (.env) - best-effort, never raises."""
     try:
         os.chmod(path, 0o600)
     except OSError as exc:
-        app_logger.warning("Không đặt được quyền 0o600 cho %s: %s", path, exc)
+        app_logger.warning("Could not set 0o600 permissions on %s: %s", path, exc)
 
 
-# --- Login throttle: tối đa 5 lần sai trong 60s theo IP -> 429 ---
+# --- Login throttle: at most 5 wrong attempts in 60s per IP -> 429 ---
 LOGIN_MAX_FAILED = 5
 LOGIN_WINDOW_SECONDS = 60.0
 _login_failures: dict[str, deque[float]] = {}
 
 
 def _client_ip(request: Request) -> str:
-    """IP client cho throttle; ưu tiên header do Cloudflare/local proxy đặt."""
+    """Client IP for throttling; prefers a header set by Cloudflare/a local proxy."""
     for header in ("cf-connecting-ip", "x-forwarded-for"):
         value = request.headers.get(header, "")
         if value:
@@ -242,7 +242,7 @@ def _client_ip(request: Request) -> str:
 
 
 def _login_retry_after(ip: str) -> int | None:
-    """Giây còn phải chờ nếu IP đã vượt giới hạn sai đăng nhập, else None."""
+    """Seconds still to wait if the IP exceeded the failed-login limit, else None."""
     attempts = _login_failures.get(ip)
     if not attempts:
         return None
@@ -266,14 +266,14 @@ SNOWFLAKE_PATTERN = re.compile(r"\d{17,20}")
 
 
 def _mask_webhook(url: str) -> str:
-    """Che webhook URL, chỉ giữ 4 ký tự cuối để dashboard nhận diện."""
+    """Mask a webhook URL, keeping only the last 4 characters for the dashboard to identify it."""
     if not url:
         return ""
     return "••••" + url[-4:]
 
 
 def _settings_payload() -> dict[str, Any]:
-    """Trả cấu hình tùy chọn an toàn (không bao giờ lộ webhook secret)."""
+    """Return safe options config (never exposes the webhook secret)."""
     webhook = getattr(config, "webhook_url", "") or ""
     return {
         "webhook_url_masked": _mask_webhook(webhook),
@@ -289,7 +289,7 @@ _restart_scheduled: bool = False
 
 
 def _mem_used_percent() -> float | None:
-    """Tỷ lệ RAM đã dùng (%) từ /proc/meminfo; không có trên Linux = None."""
+    """Percentage of RAM used from /proc/meminfo; None when not on Linux."""
     try:
         fields: dict[str, int] = {}
         with open("/proc/meminfo", encoding="utf-8") as handle:
@@ -307,7 +307,7 @@ def _mem_used_percent() -> float | None:
 
 
 def _system_status_payload() -> dict[str, Any]:
-    """Trạng thái tiến trình/hệ thống host cho dashboard (chỉ stdlib)."""
+    """Host process/system status for the dashboard (stdlib only)."""
     try:
         load_avg: list[float] = [round(value, 2) for value in os.getloadavg()]
     except (AttributeError, OSError):
@@ -327,46 +327,46 @@ def _system_status_payload() -> dict[str, Any]:
 
 
 async def _apply_tunnel_live(enabled: bool) -> None:
-    """Áp dụng ENABLE_TUNNEL ngay: tắt thì dừng tunnel, bật thì start nền.
+    """Apply ENABLE_TUNNEL immediately: off stops the tunnel, on starts it in the background.
 
-    Start chạy nền vì chờ URL có thể mất tới ~25s; callback thông báo
-    link mới vẫn bắn khi tunnel lấy được URL (wiring ở dashboard.py).
+        Starting runs in the background because waiting for the URL can take ~25s; the
+        new-link notification callback still fires when the tunnel gets a URL (wired in dashboard.py).
     """
     if not enabled:
         await tunnel_manager.stop()
-        app_logger.info("Đã tắt Cloudflare Tunnel theo cấu hình từ dashboard.")
+        app_logger.info("Disabled the Cloudflare Tunnel per config from the dashboard.")
         return
     if tunnel_manager.is_running:
         return
-    app_logger.info("Đang bật lại Cloudflare Tunnel theo cấu hình từ dashboard...")
+    app_logger.info("Re-enabling the Cloudflare Tunnel per config from the dashboard...")
     asyncio.create_task(tunnel_manager.start(config.port))
 
 
 async def _restart_process_after_response() -> None:
-    """Shutdown êm rồi thoát tiến trình sau khi response đã được gửi.
+    """Shut down gracefully, then exit the process after the response has been sent.
 
-    Gửi SIGTERM cho chính tiến trình để uvicorn chạy graceful shutdown
-    (lifespan dừng bot + tunnel); nếu treo quá lâu thì ``os._exit`` làm
-    chốt chặn cuối. Dưới systemd, ``Restart=always`` sẽ khởi động lại.
+        Sends SIGTERM to this process so uvicorn runs a graceful shutdown
+        (lifespan stops bots + tunnel); if that hangs too long, ``os._exit`` is the
+        last resort. Under systemd, ``Restart=always`` restarts it.
     """
     global _restart_scheduled
     await asyncio.sleep(0.5)
     app_logger.warning(
-        "Restart tiến trình được yêu cầu từ dashboard; đang tắt (systemd "
-        "Restart=always sẽ khởi động lại nếu chạy bằng systemd)."
+        "Process restart requested from the dashboard; shutting down (systemd "
+        "Restart=always will restart it if running under systemd)."
     )
     try:
         await asyncio.wait_for(bot_manager.stop_all(), timeout=10)
     except Exception as exc:
-        app_logger.warning("Dừng bot khi restart chưa sạch: %s", exc)
+        app_logger.warning("Stopping bots during restart was not clean: %s", exc)
     try:
         await asyncio.wait_for(tunnel_manager.stop(), timeout=10)
     except Exception as exc:
-        app_logger.warning("Dừng tunnel khi restart chưa sạch: %s", exc)
+        app_logger.warning("Stopping the tunnel during restart was not clean: %s", exc)
     with contextlib.suppress(Exception):
         os.kill(os.getpid(), signal.SIGTERM)
     await asyncio.sleep(5)
-    app_logger.error("Tiến trình chưa thoát sau SIGTERM; ép thoát.")
+    app_logger.error("Process did not exit after SIGTERM; forcing exit.")
     os._exit(0)
 
 
@@ -375,46 +375,46 @@ async def _restart_process_after_response() -> None:
 # -----------------------------------------------------------------------------
 @router.post("/login", response_model=None)
 async def login(body: LoginBody, request: Request) -> dict[str, Any] | JSONResponse:
-    """Kiểm tra mật khẩu và trả JWT cho dashboard (throttle 5 lần sai/phút/IP)."""
+    """Check the password and return a JWT for the dashboard (throttle 5 wrong/min/IP)."""
     ip = _client_ip(request)
     retry_after = _login_retry_after(ip)
     if retry_after is not None:
-        app_logger.warning("Chặn đăng nhập IP %s: vượt quá 5 lần sai/phút.", ip)
+        app_logger.warning("Blocking login from IP %s: over 5 wrong attempts/min.", ip)
         return JSONResponse(
             status_code=429,
-            content={"error": "Quá nhiều lần đăng nhập thất bại, thử lại sau ít phút"},
+            content={"error": "Too many failed logins, try again in a few minutes"},
             headers={"Retry-After": str(retry_after)},
         )
 
     if not config.password or not secrets.compare_digest(body.password, config.password):
         _record_login_failure(ip)
-        app_logger.warning("Đăng nhập thất bại từ dashboard (IP %s).", ip)
-        return JSONResponse(status_code=401, content={"error": "Sai mật khẩu"})
+        app_logger.warning("Failed login from the dashboard (IP %s).", ip)
+        return JSONResponse(status_code=401, content={"error": "Wrong password"})
 
     _login_failures.pop(ip, None)
     token = create_token()
     expires_in = config.jwt_expire_hours * 3600
-    app_logger.info("Dashboard đăng nhập thành công.")
+    app_logger.info("Dashboard login succeeded.")
     return {"token": token, "expires_in": expires_in}
 
 
 @router.get("/status")
 async def get_status() -> dict[str, Any]:
-    """Tổng quan trạng thái bot và tunnel."""
+    """Overview of bot and tunnel status."""
     return {**bot_manager.get_summary(), **tunnel_manager.get_status()}
 
 
 @router.post("/start")
 async def start(body: StartBody) -> dict[str, Any]:
-    """Khởi động bot ở chế độ normal hoặc auto_room (chạy nền)."""
+    """Start bots in normal or auto_room mode (runs in the background)."""
     channel_ids = [_parse_int(cid, "channel_id") for cid in body.channel_ids]
     if not channel_ids:
-        raise HTTPException(status_code=400, detail="Cần ít nhất một channel ID")
+        raise HTTPException(status_code=400, detail="At least one channel ID is required")
 
     if body.mode == "normal":
         asyncio.create_task(bot_manager.start_normal(channel_ids, body.delay))
         message = (
-            f"Đã bắt đầu chế độ normal với {len(channel_ids)} channel"
+            f"Started normal mode with {len(channel_ids)} channel(s)"
         )
     else:
         lobby_id = channel_ids[0]
@@ -422,11 +422,11 @@ async def start(body: StartBody) -> dict[str, Any]:
             bot_manager.start_auto_room(lobby_id, body.leader_count, body.delay)
         )
         message = (
-            f"Đã bắt đầu chế độ auto_room tại lobby {lobby_id} "
-            f"với {body.leader_count} leader"
+            f"Started auto_room mode in lobby {lobby_id} "
+            f"with {body.leader_count} leader(s)"
         )
 
-    # Lưu payload START thành công để AUTO_START_BOTS khôi phục sau restart.
+    # Save the successful START payload so AUTO_START_BOTS can restore it after a restart.
     save_start_state(
         {
             "mode": body.mode,
@@ -442,16 +442,16 @@ async def start(body: StartBody) -> dict[str, Any]:
 
 @router.post("/stop")
 async def stop() -> dict[str, Any]:
-    """Dừng toàn bộ bot."""
+    """Stop all bots."""
     voice_ai.stop_all()
     receiver_hub.stop_all()
     await bot_manager.stop_all()
-    return {"success": True, "message": "Đã dừng tất cả bots"}
+    return {"success": True, "message": "Stopped all bots"}
 
 
 @router.post("/toggle")
 async def toggle(body: ToggleBody) -> dict[str, Any]:
-    """Toggle mic/deaf/video hoặc stream cho một bot hoặc toàn bộ bot."""
+    """Toggle mic/deaf/video or stream for one bot or all bots."""
     if body.stream is not None:
         if body.bot_id is not None:
             success = await bot_manager.stream_single(body.bot_id, body.stream)
@@ -475,7 +475,7 @@ async def toggle(body: ToggleBody) -> dict[str, Any]:
 
 @router.post("/rename")
 async def rename(body: RenameBody) -> dict[str, Any]:
-    """Đổi nickname cho một bot hoặc toàn bộ bot."""
+    """Change the nickname of one bot or all bots."""
     guild_id = (
         _parse_int(body.guild_id.strip(), "guild_id")
         if body.guild_id and body.guild_id.strip()
@@ -487,7 +487,7 @@ async def rename(body: RenameBody) -> dict[str, Any]:
 
     if body.bot_ids is not None:
         if not body.bot_ids:
-            raise HTTPException(status_code=400, detail="bot_ids không được để trống")
+            raise HTTPException(status_code=400, detail="bot_ids must not be empty")
         affected = await bot_manager.rename_all(body.name, body.bot_ids, guild_id)
         return {"success": True, "affected": affected}
 
@@ -497,7 +497,7 @@ async def rename(body: RenameBody) -> dict[str, Any]:
 
 @router.post("/move")
 async def move(body: MoveBody) -> dict[str, Any]:
-    """Di chuyển bot tới voice channel chỉ định (join ngay và cập nhật state)."""
+    """Move a bot to the given voice channel (joins immediately and updates state)."""
     target_channel_id = _parse_int(body.target_channel_id, "target_channel_id")
     moved = await bot_manager.move_bots(target_channel_id, body.bot_ids)
     return {"success": True, "moved": moved}
@@ -505,17 +505,17 @@ async def move(body: MoveBody) -> dict[str, Any]:
 
 @router.get("/bots/{bot_id}/voice-channels")
 async def get_bot_voice_channels(bot_id: str) -> dict[str, Any]:
-    """Liệt kê voice/stage channel khả dụng cho một bot."""
+    """List the voice/stage channels available to a bot."""
     channels = bot_manager.get_available_voice_channels(bot_id)
     return {"channels": channels}
 
 
 @router.post("/chat/single")
 async def chat_single(body: ChatSingleBody) -> dict[str, Any]:
-    """Gửi tin nhắn bằng một bot tới text channel chỉ định."""
+    """Send a message with one bot to the given text channel."""
     message = body.message.strip()
     if not message:
-        raise HTTPException(status_code=400, detail="Tin nhắn không được để trống")
+        raise HTTPException(status_code=400, detail="The message must not be empty")
     channel_id = _parse_int(body.channel_id, "channel_id")
     sent = await bot_manager.chat_single(body.bot_id, channel_id, message)
     return {"success": True, "sent": 1 if sent else 0}
@@ -523,43 +523,43 @@ async def chat_single(body: ChatSingleBody) -> dict[str, Any]:
 
 @router.post("/dm")
 async def direct_message(body: DirectMessageBody) -> dict[str, Any]:
-    """Gửi DM tới một user (theo Discord user ID) bằng một bot được chọn."""
+    """Send a DM to a user (by Discord user ID) with a chosen bot."""
     user_id = body.user_id.strip()
     if not SNOWFLAKE_PATTERN.fullmatch(user_id):
-        raise HTTPException(status_code=400, detail="User ID phải gồm 17–20 chữ số")
+        raise HTTPException(status_code=400, detail="User ID must be 17-20 digits")
     message = body.message.strip()
     if not message:
-        raise HTTPException(status_code=400, detail="Tin nhắn trống")
+        raise HTTPException(status_code=400, detail="Empty message")
     bot = bot_manager._find_bot(body.bot_id)
     if bot is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy bot")
+        raise HTTPException(status_code=404, detail="Bot not found")
     if not bot.is_ready():
-        raise HTTPException(status_code=400, detail="Bot chưa ready")
+        raise HTTPException(status_code=400, detail="Bot is not ready")
     sent = await bot.send_dm(int(user_id), message)
     if not sent:
-        raise HTTPException(status_code=400, detail=bot.error or "Gửi DM thất bại")
+        raise HTTPException(status_code=400, detail=bot.error or "Sending the DM failed")
     return {"success": True}
 
 
 def _ready_bot(bot_id: str) -> Any:
     bot = bot_manager._find_bot(bot_id)
     if bot is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy bot")
+        raise HTTPException(status_code=404, detail="Bot not found")
     if not bot.is_ready():
-        raise HTTPException(status_code=400, detail="Bot chưa ready")
+        raise HTTPException(status_code=400, detail="Bot is not ready")
     return bot
 
 
 @router.get("/bots/{bot_id}/dms")
 async def dm_list(bot_id: str) -> dict[str, Any]:
-    """Danh sách hội thoại DM / group DM của một bot (mới nhất trước)."""
+    """List a bot's DM / group DM conversations (newest first)."""
     bot = _ready_bot(bot_id)
     return {"bot_id": bot.bot_id, "channels": bot.list_dm_channels()}
 
 
 @router.get("/bots/{bot_id}/dms/{channel_id}/messages")
 async def dm_messages(bot_id: str, channel_id: str, before: str | None = None, limit: int = 50) -> dict[str, Any]:
-    """Lịch sử một hội thoại DM; ``before`` = ID tin nhắn để tải tin cũ hơn."""
+    """History of one DM conversation; ``before`` = message ID to load older messages."""
     bot = _ready_bot(bot_id)
     channel = _parse_int(channel_id, "channel_id")
     before_id = _parse_int(before, "before") if before else None
@@ -573,11 +573,11 @@ async def dm_messages(bot_id: str, channel_id: str, before: str | None = None, l
 
 @router.post("/bots/{bot_id}/dms/{channel_id}/send")
 async def dm_reply(bot_id: str, channel_id: str, body: DmReplyBody) -> dict[str, Any]:
-    """Trả lời trong một hội thoại DM bằng chính bot đó."""
+    """Reply within one DM conversation using that same bot."""
     bot = _ready_bot(bot_id)
     message = body.message.strip()
     if not message:
-        raise HTTPException(status_code=400, detail="Tin nhắn trống")
+        raise HTTPException(status_code=400, detail="Empty message")
     try:
         sent = await bot.send_in_dm_channel(_parse_int(channel_id, "channel_id"), message)
     except ValueError as exc:
@@ -589,10 +589,10 @@ async def dm_reply(bot_id: str, channel_id: str, body: DmReplyBody) -> dict[str,
 
 @router.post("/chat/all")
 async def chat_all(body: ChatAllBody) -> dict[str, Any]:
-    """Gửi tin nhắn bằng toàn bộ bot ready với delay giữa mỗi bot."""
+    """Send a message with every ready bot, with a delay between each bot."""
     message = body.message.strip()
     if not message:
-        raise HTTPException(status_code=400, detail="Tin nhắn không được để trống")
+        raise HTTPException(status_code=400, detail="The message must not be empty")
     channel_id = _parse_int(body.channel_id, "channel_id")
     delay = max(0.0, body.delay)
     sent = await bot_manager.chat_all(channel_id, message, delay)
@@ -604,10 +604,10 @@ AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".opus", ".m4a", ".aac", ".flac", ".
 
 
 def _audio_result(played: int, targets: int, path: Path) -> dict[str, Any]:
-    """Kết quả chung cho endpoint phát âm thanh (xoá file khi không có bot nhận)."""
+    """Shared result for audio playback endpoints (deletes the file when no bot receives it)."""
     if targets == 0:
         path.unlink(missing_ok=True)
-        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+        raise HTTPException(status_code=400, detail="No bot is currently in voice")
     return {"success": played > 0, "played": played, "targets": targets}
 
 
@@ -619,13 +619,13 @@ async def audio_upload(
     volume: float = 1.0,
     play: bool = True,
 ) -> dict[str, Any]:
-    """Nhận file audio (raw body) rồi phát bằng một bot hoặc toàn bộ bot trong voice.
+    """Receive an audio file (raw body) and play it with one bot or all bots in voice.
 
-    ``play=false``: chỉ lưu lại và trả ``file_id`` để phát sau (danh sách phát).
+        ``play=false``: just store it and return a ``file_id`` to play later (playlist).
     """
     suffix = Path(filename).suffix.lower()
     if suffix not in AUDIO_EXTENSIONS:
-        raise HTTPException(status_code=400, detail="Định dạng audio không hỗ trợ")
+        raise HTTPException(status_code=400, detail="Unsupported audio format")
 
     AUDIO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     target = AUDIO_CACHE_DIR / f"upload-{int(time.time() * 1000)}-{secrets.token_hex(4)}{suffix}"
@@ -635,14 +635,14 @@ async def audio_upload(
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > AUDIO_MAX_BYTES:
-                    raise HTTPException(status_code=413, detail="File audio tối đa 25 MB")
+                    raise HTTPException(status_code=413, detail="Audio file max 25 MB")
                 handle.write(chunk)
     except HTTPException:
         target.unlink(missing_ok=True)
         raise
     if size == 0:
         target.unlink(missing_ok=True)
-        raise HTTPException(status_code=400, detail="File audio trống")
+        raise HTTPException(status_code=400, detail="Empty audio file")
 
     if not play:
         return {"success": True, "file_id": target.name}
@@ -651,7 +651,7 @@ async def audio_upload(
 
 
 class PlayFilesBody(BaseModel):
-    """Phát lần lượt các file đã tải lên (``file_id`` từ /audio/upload?play=false)."""
+    """Play uploaded files in order (``file_id`` from /audio/upload?play=false)."""
 
     files: list[dict[str, str]] = Field(min_length=1, max_length=100)  # [{"file_id", "name"}]
     bot_id: str | None = None
@@ -663,7 +663,7 @@ _UPLOAD_ID = re.compile(r"^upload-\d+-[0-9a-f]{8}\.[a-z0-9]{2,5}$")
 
 @router.post("/audio/play-files")
 async def audio_play_files(body: PlayFilesBody) -> dict[str, Any]:
-    """Phát nhiều file lần lượt; thiếu file (đã bị dọn) → 404 kèm danh sách để tải lại."""
+    """Play several files in order; missing files (cleaned up) -> 404 with a list to re-upload."""
     items: list[tuple[Path, str, str]] = []
     missing: list[str] = []
     for entry in body.files:
@@ -675,24 +675,24 @@ async def audio_play_files(body: PlayFilesBody) -> dict[str, Any]:
             continue
         items.append((path, file_id, name))
     if missing:
-        raise HTTPException(status_code=404, detail={"message": "File không còn trên server", "missing": missing})
+        raise HTTPException(status_code=404, detail={"message": "File no longer on the server", "missing": missing})
     targets = bot_manager.start_playlist(body.bot_id or None, items, body.volume)
     if targets == 0:
-        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+        raise HTTPException(status_code=400, detail="No bot is currently in voice")
     return {"success": True, "total": len(items), "targets": targets}
 
 
 @router.post("/audio/tts")
 async def audio_tts(body: TtsBody) -> dict[str, Any]:
-    """Đọc văn bản thành giọng nói và phát vào voice channel.
+    """Read text aloud and play it into the voice channel.
 
-    macOS/Windows dùng giọng hệ điều hành. Linux (gồm Docker) chỉ có
-    espeak-ng — giọng máy, nghe méo — nên dùng Piper, trừ khi người dùng
-    chọn rõ một giọng espeak; Piper lỗi thì mới quay về espeak-ng.
+        macOS/Windows use the OS voice. Linux (including Docker) only has
+        espeak-ng - robotic and distorted - so it uses Piper, unless the user
+        explicitly picks an espeak voice; it falls back to espeak-ng only if Piper fails.
     """
     text = body.text.strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Nội dung TTS trống")
+        raise HTTPException(status_code=400, detail="Empty TTS content")
     voice = (body.voice or "").strip() or None
     native_tts = bool(shutil.which("say")) or os.name == "nt"
     path: Path | None = None
@@ -700,14 +700,14 @@ async def audio_tts(body: TtsBody) -> dict[str, Any]:
         try:
             path = await piper_tts(text[:1000], voice, body.language)
         except Exception as exc:
-            app_logger.warning("Piper lỗi (%s), dùng espeak-ng.", exc)
+            app_logger.warning("Piper error (%s), using espeak-ng.", exc)
             voice = None
     try:
         if path is None:
             path = await synthesize_tts(text, voice, body.language)
     except (RuntimeError, asyncio.TimeoutError) as exc:
-        detail = str(exc) or "TTS thất bại"
-        app_logger.error("TTS thất bại: %s", detail)
+        detail = str(exc) or "TTS failed"
+        app_logger.error("TTS failed: %s", detail)
         raise HTTPException(status_code=400, detail=detail) from exc
     played, targets = await bot_manager.play_audio(body.bot_id or None, path, body.volume)
     return _audio_result(played, targets, path)
@@ -718,9 +718,9 @@ STT_MAX_BYTES = 16000 * 2 * 120 + 1024  # 2 minutes of 16 kHz mono 16-bit WAV
 
 @router.post("/audio/stt")
 async def audio_stt(request: Request, language: str = "auto") -> dict[str, Any]:
-    """Chuyển giọng nói ghi từ micro trình duyệt (WAV 16 kHz mono) thành văn bản.
+    """Turn speech recorded from the browser mic (16 kHz mono WAV) into text.
 
-    Dùng cùng Whisper với Voice AI (local trước, lỗi thì Groq nếu có key).
+        Uses the same Whisper as Voice AI (local first, then Groq if a key is set).
     """
     import dataclasses
 
@@ -728,12 +728,12 @@ async def audio_stt(request: Request, language: str = "auto") -> dict[str, Any]:
 
     wav = await request.body()
     if len(wav) < 44 or wav[:4] != b"RIFF":
-        raise HTTPException(status_code=400, detail="Cần file WAV")
+        raise HTTPException(status_code=400, detail="A WAV file is required")
     if len(wav) > STT_MAX_BYTES:
-        raise HTTPException(status_code=400, detail="Đoạn ghi âm quá dài (tối đa 2 phút)")
+        raise HTTPException(status_code=400, detail="The recording is too long (max 2 minutes)")
     cfg = voice_ai.config
-    if language in ("en", "vi", "ru"):
-        cfg = dataclasses.replace(cfg, tts_language=language)  # gợi ý ngôn ngữ cho Whisper
+    if language in ("en", "ru"):
+        cfg = dataclasses.replace(cfg, tts_language=language)  # language hint for Whisper
     elif language == "auto":
         cfg = dataclasses.replace(cfg, tts_language="auto")
     try:
@@ -741,28 +741,28 @@ async def audio_stt(request: Request, language: str = "auto") -> dict[str, Any]:
     except AIError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        app_logger.warning("Nhận dạng giọng nói thất bại: %s", exc)
-        raise HTTPException(status_code=400, detail=f"Nhận dạng giọng nói thất bại: {exc}") from exc
+        app_logger.warning("Speech recognition failed: %s", exc)
+        raise HTTPException(status_code=400, detail=f"Speech recognition failed: {exc}") from exc
     return {"text": text, "engine": engine}
 
 
 @router.get("/soundboard")
 async def soundboard_list(bot_id: str | None = None) -> dict[str, Any]:
-    """Âm thanh soundboard mặc định + của server (lấy qua một bot trong voice)."""
+    """Default soundboard sounds + the server's (fetched through a bot in voice)."""
     try:
         data = await bot_manager.soundboard_sounds(bot_id or None)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Không lấy được soundboard: {exc}") from exc
+        raise HTTPException(status_code=400, detail=f"Could not fetch the soundboard: {exc}") from exc
     if data is None:
-        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+        raise HTTPException(status_code=400, detail="No bot is currently in voice")
     return data
 
 
 @router.post("/soundboard/play")
 async def soundboard_play(body: SoundboardPlayBody) -> dict[str, Any]:
-    """Phát một âm thanh soundboard bằng một bot hoặc mọi bot trong voice.
+    """Play one soundboard sound with one bot or all bots in voice.
 
-    ``count`` > 1: lặp nền ``count`` lần, cách ``interval`` giây (xem /soundboard/status).
+        ``count`` > 1: loop ``count`` times in the background, ``interval`` seconds apart (see /soundboard/status).
     """
     if body.count > 1:
         targets = bot_manager.start_soundboard_loop(
@@ -770,13 +770,13 @@ async def soundboard_play(body: SoundboardPlayBody) -> dict[str, Any]:
             body.count, body.interval, body.name,
         )
         if targets == 0:
-            raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+            raise HTTPException(status_code=400, detail="No bot is currently in voice")
         return {"success": True, "started": True, "targets": targets, "progress": bot_manager.soundboard_progress}
     played, targets = await bot_manager.play_soundboard(
         body.bot_id or None, body.sound_id, body.source_guild_id or None
     )
     if targets == 0:
-        raise HTTPException(status_code=400, detail="Không có bot nào đang ở trong voice")
+        raise HTTPException(status_code=400, detail="No bot is currently in voice")
     errors = sorted({
         bot.error for bot in bot_manager._audio_targets(body.bot_id or None)
         if bot.error and bot.error.startswith("Soundboard")
@@ -786,82 +786,82 @@ async def soundboard_play(body: SoundboardPlayBody) -> dict[str, Any]:
 
 @router.get("/soundboard/status")
 async def soundboard_status() -> dict[str, Any]:
-    """Tiến độ vòng lặp soundboard hiện tại."""
+    """Progress of the current soundboard loop."""
     return bot_manager.soundboard_progress
 
 
 @router.post("/soundboard/stop")
 async def soundboard_stop() -> dict[str, Any]:
-    """Dừng vòng lặp soundboard."""
+    """Stop the soundboard loop."""
     stopped = bot_manager.stop_soundboard_loop()
     return {"success": True, "stopped": stopped, "progress": bot_manager.soundboard_progress}
 
 
 @router.post("/audio/stop")
 async def audio_stop(body: AudioStopBody) -> dict[str, Any]:
-    """Dừng âm thanh đang phát trên một bot hoặc toàn bộ bot."""
+    """Stop the audio playing on one bot or all bots."""
     stopped = bot_manager.stop_audio(body.bot_id or None)
     return {"success": True, "stopped": stopped}
 
 
 @router.get("/voice-ai")
 async def voice_ai_status() -> dict[str, Any]:
-    """Cấu hình Voice AI (API key đã che), bot đang nghe và hội thoại gần đây."""
+    """Voice AI config (API key masked), the listening bots and recent conversations."""
     return voice_ai.status()
 
 
 @router.put("/voice-ai")
 async def voice_ai_update(body: VoiceAIConfigBody) -> dict[str, Any]:
-    """Lưu cấu hình Voice AI."""
+    """Save the Voice AI config."""
     changes = body.model_dump(exclude_none=True)
     if "allowed_user_ids" in changes:
         ids = [s.strip() for s in changes["allowed_user_ids"] if s.strip()]
         for uid in ids:
             if not SNOWFLAKE_PATTERN.fullmatch(uid):
-                raise HTTPException(status_code=400, detail=f"User ID không hợp lệ: {uid}")
+                raise HTTPException(status_code=400, detail=f"Invalid user ID: {uid}")
         changes["allowed_user_ids"] = ids
     for secret in ("api_key", "groq_api_key"):
         if secret in changes:
             changes[secret] = changes[secret].strip()
     voice_ai.update_config(changes)
-    app_logger.info("Đã cập nhật cấu hình Voice AI: %s", ", ".join(sorted(changes)))
+    app_logger.info("Updated the Voice AI config: %s", ", ".join(sorted(changes)))
     return voice_ai.status()
 
 
 @router.post("/voice-ai/listen")
 async def voice_ai_listen(body: VoiceAIListenBody) -> dict[str, Any]:
-    """Bật/tắt nghe voice (và trả lời bằng AI) cho một bot."""
+    """Toggle voice listening (and AI answering) for one bot."""
     bot = bot_manager._find_bot(body.bot_id)
     if bot is None:
-        raise HTTPException(status_code=404, detail="Không tìm thấy bot")
+        raise HTTPException(status_code=404, detail="Bot not found")
     if not body.enabled:
         voice_ai.stop(bot)
         return voice_ai.status()
     if not bot.is_ready():
-        raise HTTPException(status_code=400, detail="Bot chưa ready")
+        raise HTTPException(status_code=400, detail="Bot is not ready")
     try:
         await voice_ai.start(bot)
     except Exception as exc:
         reason = str(exc) or type(exc).__name__
-        app_logger.error("Không bật nghe được cho %s: %s", bot.user, reason)
+        app_logger.error("Could not start listening for %s: %s", bot.user, reason)
         raise HTTPException(status_code=400, detail=reason) from exc
     return voice_ai.status()
 
 
 @router.post("/voice-ai/clear")
 async def voice_ai_clear() -> dict[str, Any]:
-    """Xoá lịch sử hội thoại Voice AI."""
+    """Clear the Voice AI conversation history."""
     voice_ai.clear_history()
     return voice_ai.status()
 
 
 @router.post("/reaction")
 async def reaction(body: ReactionBody) -> dict[str, Any]:
-    """Cho toàn bộ bot thả reaction vào tin nhắn chỉ định.
+    """Have every bot add a reaction to the given message.
 
-    ``emoji`` trống nghĩa là tự động dùng emoji đầu tiên trong tin nhắn
-    đích: không fetch được qua bot nào -> ``fetch_failed``; tin nhắn
-    không có emoji -> ``no_emoji``.
+        An empty ``emoji`` means automatically use the first emoji in the target
+        message: if no bot can fetch it -> ``fetch_failed``; if the message has
+        no emoji -> ``no_emoji``.
     """
     channel_id = _parse_int(body.channel_id, "channel_id")
     message_id = _parse_int(body.message_id, "message_id")
@@ -880,7 +880,7 @@ async def reaction(body: ReactionBody) -> dict[str, Any]:
             detected_emoji, detect_error = await detect(channel_id, message_id)
         except Exception as exc:
             app_logger.warning(
-                "Tự động phát hiện emoji cho tin nhắn %s thất bại: %s",
+                "Auto-detecting the emoji for message %s failed: %s",
                 message_id,
                 exc,
             )
@@ -893,7 +893,7 @@ async def reaction(body: ReactionBody) -> dict[str, Any]:
         if detect_error == "fetch_failed" or (
             detect_error is None and detected_emoji is None
         ):
-            # detect_error None + không có emoji = tin nhắn không chứa emoji.
+            # detect_error None + no emoji = the message contains no emoji.
             error = "fetch_failed" if detect_error == "fetch_failed" else "no_emoji"
             return {
                 "success": False,
@@ -917,11 +917,11 @@ async def reaction(body: ReactionBody) -> dict[str, Any]:
 
 
 def _dead_tokens_masked() -> list[str]:
-    """Danh sách masked của các token trong ``dead_tokens.txt`` cạnh file token.
+    """Masked list of the tokens in ``dead_tokens.txt`` next to the token file.
 
-    Token invalid đã bị lọc khỏi ``tokens.txt`` nên không còn xuất hiện
-    trong items; UI lấy nhóm invalid từ đây (server-first sync cho
-    browser mới). Thiếu file = danh sách rỗng.
+        Invalid tokens are already filtered out of ``tokens.txt`` so they no longer
+        appear in items; the UI gets the invalid group from here (server-first sync for
+        new browsers). Missing file = empty list.
     """
     tokens_path = Path(bot_manager.tokens_file)
     if not tokens_path.is_absolute():
@@ -936,7 +936,7 @@ def _dead_tokens_masked() -> list[str]:
 
 @router.get("/tokens")
 async def get_tokens() -> dict[str, Any]:
-    """Trả danh sách token kèm bản đã che, trạng thái health và nhóm dead đã lọc."""
+    """Return the token list with masked copies, health status and the filtered dead group."""
     tokens = list(bot_manager.tokens)
     health = list(getattr(bot_manager, "token_health", []) or [])
     known = {"valid", "invalid", "locked", "unknown", "unchecked"}
@@ -964,16 +964,16 @@ async def get_tokens() -> dict[str, Any]:
 
 @router.put("/tokens", response_model=None)
 async def update_tokens(body: TokensBody) -> dict[str, Any] | JSONResponse:
-    """Lưu danh sách token mới vào file (chặn khi bot đang chạy/đang lọc)."""
+    """Save the new token list to file (blocked while bots are running/filtering)."""
     if bot_manager.bots or bot_manager.active_mode != "idle":
         return JSONResponse(
             status_code=400,
-            content={"error": "Đang có bot chạy; dừng bot trước khi cập nhật token"},
+            content={"error": "Bots are running; stop them before updating tokens"},
         )
     if bot_manager.is_filtering:
         return JSONResponse(
             status_code=400,
-            content={"error": "Đang lọc token, vui lòng chờ đợt lọc kết thúc"},
+            content={"error": "Filtering tokens, please wait for it to finish"},
         )
     bot_manager.save_tokens(body.tokens)
     return {"success": True, "count": len(bot_manager.tokens)}
@@ -981,32 +981,32 @@ async def update_tokens(body: TokensBody) -> dict[str, Any] | JSONResponse:
 
 @router.post("/tokens/filter", response_model=None)
 async def filter_tokens() -> dict[str, Any] | JSONResponse:
-    """Kiểm tra toàn bộ token, loại token invalid (401) khỏi file token."""
+    """Check all tokens, removing invalid ones (401) from the token file."""
     if bot_manager.bots or bot_manager.active_mode != "idle":
         return JSONResponse(
             status_code=400,
-            content={"error": "Đang có bot chạy; dừng bot trước khi lọc token"},
+            content={"error": "Bots are running; stop them before filtering tokens"},
         )
     if bot_manager.is_filtering:
         return JSONResponse(
             status_code=400,
-            content={"error": "Đang lọc token, vui lòng chờ đợt lọc kết thúc"},
+            content={"error": "Filtering tokens, please wait for it to finish"},
         )
     return await bot_manager.filter_tokens()
 
 
 @router.get("/settings")
 async def get_settings() -> dict[str, Any]:
-    """Trả cấu hình tùy chọn; webhook luôn ở dạng đã che."""
+    """Return the options config; the webhook is always masked."""
     return _settings_payload()
 
 
 @router.put("/settings", response_model=None)
 async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
-    """Lưu cấu hình tùy chọn vào ``.env`` và áp dụng ngay trong bộ nhớ.
+    """Save the options config to ``.env`` and apply it immediately in memory.
 
-    ``webhook_url`` bắt đầu bằng ký tự "•" nghĩa là giá trị masked gửi
-    ngược lên từ UI và được giữ nguyên; chuỗi rỗng nghĩa là xóa webhook.
+        A ``webhook_url`` starting with "•" means a masked value sent back
+        up from the UI and is kept as-is; an empty string means clear the webhook.
     """
     updates: dict[str, str] = {}
 
@@ -1030,10 +1030,10 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
             set_key(str(ENV_FILE), key, value)
         _chmod_secret(ENV_FILE)
         config.reload()
-        # Đồng bộ xuống engine ngay (engine không import config)
+        # Sync down to the engine immediately (the engine doesn't import config)
         bot_manager.auto_filter_tokens = bool(config.auto_filter_tokens)
         app_logger.info(
-            "Đã cập nhật cấu hình từ dashboard: %s", ", ".join(sorted(updates))
+            "Updated the config from the dashboard: %s", ", ".join(sorted(updates))
         )
 
     tunnel_now_enabled = bool(getattr(config, "enable_tunnel", True))
@@ -1045,32 +1045,32 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
 
 @router.post("/settings/password", response_model=None)
 async def update_password(body: PasswordBody) -> dict[str, Any] | JSONResponse:
-    """Đổi mật khẩu dashboard: xác thực mật khẩu hiện tại rồi lưu vào ``.env``."""
+    """Change the dashboard password: verify the current one, then save to ``.env``."""
     if not config.password or not secrets.compare_digest(
         body.current_password, config.password
     ):
-        app_logger.warning("Đổi mật khẩu thất bại: mật khẩu hiện tại không đúng.")
+        app_logger.warning("Password change failed: the current password is wrong.")
         return JSONResponse(
-            status_code=401, content={"error": "Mật khẩu hiện tại không đúng"}
+            status_code=401, content={"error": "The current password is wrong"}
         )
     if len(body.new_password) < 8:
         return JSONResponse(
             status_code=400,
-            content={"error": "Mật khẩu mới phải có ít nhất 8 ký tự"},
+            content={"error": "The new password must be at least 8 characters"},
         )
 
     ENV_FILE.touch(exist_ok=True)
     set_key(str(ENV_FILE), "DASHBOARD_PASSWORD", body.new_password)
     _chmod_secret(ENV_FILE)
     config.reload()
-    app_logger.info("Đã đổi mật khẩu dashboard từ dashboard.")
+    app_logger.info("Changed the dashboard password from the dashboard.")
     return {"success": True}
 
 
 @router.post("/tunnel/restart")
 async def restart_tunnel() -> dict[str, Any]:
-    """Dừng rồi khởi động lại Cloudflare Tunnel; callback notify tự bắn theo URL mới."""
-    app_logger.info("Restart Cloudflare Tunnel theo yêu cầu từ dashboard...")
+    """Stop and restart the Cloudflare Tunnel; the notify callback fires on the new URL."""
+    app_logger.info("Restarting the Cloudflare Tunnel as requested from the dashboard...")
     await tunnel_manager.stop()
     public_url = await tunnel_manager.start(config.port)
     return {"success": public_url is not None, "public_url": public_url}
@@ -1078,35 +1078,35 @@ async def restart_tunnel() -> dict[str, Any]:
 
 @router.post("/system/restart", response_model=None)
 async def restart_system() -> dict[str, Any]:
-    """Lên lịch tắt tiến trình sau khi response được gửi (systemd tự start lại)."""
+    """Schedule a process shutdown after the response is sent (systemd restarts it)."""
     global _restart_scheduled
     if not _restart_scheduled:
         _restart_scheduled = True
         asyncio.create_task(_restart_process_after_response())
-    app_logger.warning("Đã lên lịch restart tiến trình từ dashboard.")
+    app_logger.warning("Scheduled a process restart from the dashboard.")
     return {
         "success": True,
         "message": (
-            "Tiến trình sẽ tắt ngay sau khi phản hồi này được gửi; "
-            "systemd (Restart=always) sẽ tự khởi động lại nếu chạy bằng systemd."
+            "The process will shut down right after this response is sent; "
+            "systemd (Restart=always) will restart it if running under systemd."
         ),
     }
 
 
 @router.get("/system/status")
 async def get_system_status() -> dict[str, Any]:
-    """Trạng thái tiến trình và tài nguyên host cho dashboard."""
+    """Host process and resource status for the dashboard."""
     return _system_status_payload()
 
 
 @router.get("/logs")
 async def get_logs() -> dict[str, Any]:
-    """Trả các log gần đây đang được buffer."""
+    """Return the recently buffered logs."""
     return {"logs": log_handler.get_recent_logs()}
 
 
 @router.delete("/logs")
 async def delete_logs() -> dict[str, Any]:
-    """Xoá toàn bộ log đang buffer."""
+    """Clear all buffered logs."""
     log_handler.clear_logs()
     return {"success": True}
