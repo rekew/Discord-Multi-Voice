@@ -832,6 +832,7 @@ input.invalid{border-color:var(--red) !important;}
               <select id="mode-select">
                 <option value="normal" data-i18n="opt_normal">Normal</option>
                 <option value="auto_room" data-i18n="opt_auto_room">Auto-Room</option>
+                <option value="relay" data-i18n="opt_relay">Relay (one at a time)</option>
               </select>
             </label>
             <label><span data-i18n="lbl_delay">Delay (seconds)</span>
@@ -844,6 +845,9 @@ input.invalid{border-color:var(--red) !important;}
             </label>
             <label id="leader-wrap" class="hidden"><span data-i18n="lbl_leader">Leaders</span>
               <input id="leader-count" type="number" value="5" min="1" style="width:90px">
+            </label>
+            <label id="relay-wrap" class="hidden"><span data-i18n="lbl_relay_kicked">Kicked</span>
+              <button id="relay-reset-btn" class="btn" type="button" data-i18n-title="title_relay_reset" title="Let kicked tokens join again"><span id="relay-kicked-count">0</span> · <span data-i18n="btn_relay_reset">Reset</span></button>
             </label>
           </div>
           <div class="control-row">
@@ -1529,7 +1533,7 @@ input.invalid{border-color:var(--red) !important;}
       msg_hotkey_moved: 'That key was used by “{name}” — moved it here.', msg_hotkeys_reset: 'Hotkeys reset to defaults.',
       msg_listen_starting: 'Listen in: starting…',
       controls_title: 'Controls',
-      lbl_mode: 'Mode', opt_normal: 'Normal', opt_auto_room: 'Auto-Room',
+      lbl_mode: 'Mode', opt_normal: 'Normal', opt_auto_room: 'Auto-Room', opt_relay: 'Relay (one at a time)', lbl_relay_kicked: 'Kicked', btn_relay_reset: 'Reset', title_relay_reset: 'Let kicked tokens join again',
       lbl_channel_ids: 'Channel IDs', ph_channel_ids: 'e.g. 123456789 987654321',
       lbl_delay: 'Delay (seconds)', lbl_leader: 'Leaders',
       btn_start: 'START', btn_stop: 'STOP',
@@ -1614,14 +1618,15 @@ input.invalid{border-color:var(--red) !important;}
       btn_save_tokens: 'Save Tokens', ph_tokens: 'One token per line...',
       lbl_mic: 'Mic', lbl_deaf: 'Deaf', lbl_cam: 'Cam',
       title_toggle_mute: 'Toggle microphone', title_toggle_deaf: 'Toggle deafen', title_toggle_cam: 'Toggle camera',
-      status_voice: 'VOICE', status_ready: 'READY', status_error: 'ERROR', status_connecting: 'CONNECTING',
-      mode_idle: 'idle', mode_normal: 'normal', mode_auto_room: 'auto_room',
+      status_voice: 'VOICE', status_ready: 'READY', status_error: 'ERROR', status_connecting: 'CONNECTING', status_standby: 'STANDBY', status_out: 'OUT',
+      mode_idle: 'idle', mode_normal: 'normal', mode_auto_room: 'auto_room', mode_relay: 'relay',
       msg_enter_channel: 'Enter at least one channel ID.',
       err_enter_nickname: 'Enter a new nickname.',
       err_request_failed: 'Request failed. Please try again.',
       err_server_error: 'Internal Server Error. Please try again.',
       msg_started_normal: 'Started normal mode with {n} channel(s).',
       msg_started_auto: 'Started auto-room mode at lobby {id} with {n} leader(s).',
+      msg_started_relay: 'Started relay mode: one bot at a time in {n} channel(s); the next joins when one is kicked.',
       msg_stopped: 'All bots stopped.',
       msg_sent_command: '{action}: {n} bot(s).',
       msg_renamed: 'Renamed {n} bot(s).',
@@ -1636,6 +1641,8 @@ input.invalid{border-color:var(--red) !important;}
       msg_tokens_saved: 'Saved {n} tokens.', msg_logs_cleared: 'Logs cleared.',
       msg_saved: 'Saved successfully.',
       confirm_title: 'Confirm action',
+      confirm_relay_reset_msg: 'Forget the kicked tokens? Relay will send them in again, starting from the top of the list.',
+      msg_relay_reset: 'Cleared {n} kicked token(s).',
       confirm_stop_msg: 'Stop all bots and disconnect them from voice channels?',
       confirm_save_tokens_msg: 'Save tokens to the file? The old content will be backed up to tokens.txt.bak.',
       confirm_rename_all_msg: 'Rename all online bots?',
@@ -1737,6 +1744,7 @@ input.invalid{border-color:var(--red) !important;}
   var tunnelLabel = $('tunnel-url'), copyBtn = $('copy-tunnel'), logoutBtn = $('logout-btn');
   var modeSelect = $('mode-select'), channelIdsInput = $('channel-ids'), delayInput = $('delay-input');
   var leaderWrap = $('leader-wrap'), leaderCountInput = $('leader-count');
+  var relayWrap = $('relay-wrap'), relayResetBtn = $('relay-reset-btn'), relayKickedCount = $('relay-kicked-count');
   var startBtn = $('start-btn'), stopBtn = $('stop-btn');
   var renameInput = $('rename-input'), renameAllBtn = $('rename-all-btn');
   var renameSelectedBtn = $('rename-selected-btn'), renamePick = $('rename-pick');
@@ -2079,6 +2087,7 @@ input.invalid{border-color:var(--red) !important;}
     statErrors.textContent = errors;
     statErrorsCard.classList.toggle('has-errors', errors > 0);
 
+    relayKickedCount.textContent = summary.relay_kicked || 0;
     var mode = summary.active_mode || 'idle';
     statMode.textContent = tOr('mode_' + mode, mode);
     baseUptime = summary.uptime_seconds || 0;
@@ -2147,7 +2156,9 @@ input.invalid{border-color:var(--red) !important;}
     });
   });
   function statusOf(bot){
+    if (bot.relay_role === 'out') { return {label: t('status_out'), cls: 'badge-error'}; }
     if (bot.error) { return {label: t('status_error'), cls: 'badge-error'}; }
+    if (bot.relay_role === 'standby' && bot.ready && !bot.is_in_voice) { return {label: t('status_standby'), cls: 'badge-ready'}; }
     if (bot.is_in_voice) { return {label: t('status_voice'), cls: 'badge-voice'}; }
     if (bot.ready) { return {label: t('status_ready'), cls: 'badge-ready'}; }
     return {label: t('status_connecting'), cls: 'badge-connecting'};
@@ -2336,6 +2347,8 @@ input.invalid{border-color:var(--red) !important;}
       if (!data) { toast(t('err_request_failed'), 'error'); return; }
       if (payload.mode === 'auto_room') {
         toast(t('msg_started_auto').replace('{id}', ids[0]).replace('{n}', payload.leader_count), 'success');
+      } else if (payload.mode === 'relay') {
+        toast(t('msg_started_relay').replace('{n}', ids.length), 'success');
       } else {
         toast(t('msg_started_normal').replace('{n}', ids.length), 'success');
       }
@@ -4529,8 +4542,21 @@ input.invalid{border-color:var(--red) !important;}
   injectAssets();
   applyLanguage();
   activateTab(savedTabName());
-  modeSelect.addEventListener('change', function(){
+  function syncModeFields(){
     leaderWrap.classList.toggle('hidden', modeSelect.value !== 'auto_room');
+    relayWrap.classList.toggle('hidden', modeSelect.value !== 'relay');
+  }
+  modeSelect.addEventListener('change', syncModeFields);
+  syncModeFields();
+  relayResetBtn.addEventListener('click', function(){
+    askConfirm('confirm_relay_reset_msg').then(function(ok){
+      if (!ok) { return; }
+      api('/api/relay/reset', 'POST').then(function(data){
+        if (!data) { toast(t('err_request_failed'), 'error'); return; }
+        relayKickedCount.textContent = '0';
+        toast(t('msg_relay_reset').replace('{n}', data.cleared), 'success');
+      });
+    });
   });
   setInterval(function(){
     statUptime.textContent = fmtUptime(baseUptime + (Date.now() - baseUptimeStamp) / 1000);

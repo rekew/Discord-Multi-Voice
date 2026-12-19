@@ -42,9 +42,9 @@ class LoginBody(BaseModel):
 
 
 class StartBody(BaseModel):
-    """Body to start bots in normal or auto_room mode."""
+    """Body to start bots in normal, auto_room or relay mode."""
 
-    mode: Literal["normal", "auto_room"]
+    mode: Literal["normal", "auto_room", "relay"]
     channel_ids: list[str] = Field(default_factory=list)
     delay: float = 0.0
     leader_count: int = 5
@@ -406,7 +406,7 @@ async def get_status() -> dict[str, Any]:
 
 @router.post("/start")
 async def start(body: StartBody) -> dict[str, Any]:
-    """Start bots in normal or auto_room mode (runs in the background)."""
+    """Start bots in normal, auto_room or relay mode (runs in the background)."""
     channel_ids = [_parse_int(cid, "channel_id") for cid in body.channel_ids]
     if not channel_ids:
         raise HTTPException(status_code=400, detail="At least one channel ID is required")
@@ -416,6 +416,9 @@ async def start(body: StartBody) -> dict[str, Any]:
         message = (
             f"Started normal mode with {len(channel_ids)} channel(s)"
         )
+    elif body.mode == "relay":
+        asyncio.create_task(bot_manager.start_relay(channel_ids, body.delay))
+        message = f"Started relay mode with {len(channel_ids)} channel(s)"
     else:
         lobby_id = channel_ids[0]
         asyncio.create_task(
@@ -447,6 +450,13 @@ async def stop() -> dict[str, Any]:
     receiver_hub.stop_all()
     await bot_manager.stop_all()
     return {"success": True, "message": "Stopped all bots"}
+
+
+@router.post("/relay/reset")
+async def relay_reset() -> dict[str, Any]:
+    """Forget the tokens kicked in relay mode so they can be used again."""
+    cleared = bot_manager.reset_relay_kicked()
+    return {"success": True, "cleared": cleared, "message": f"Cleared {cleared} kicked token(s)"}
 
 
 @router.post("/toggle")
