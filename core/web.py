@@ -523,6 +523,7 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .listen-speaker .tag{font-size:10.5px;color:var(--text-faint);font-weight:600;}
 .listen-speaker .mute{min-height:28px;padding:3px 10px;font-size:12px;}
 .listen-speaker.muted .name{color:var(--text-faint);text-decoration:line-through;}
+#tts-mic.recording{background:var(--red);border-color:var(--red);color:#fff;}
 .listen-video{display:flex;flex-direction:column;gap:6px;margin-top:14px;}
 .listen-video h3{font-size:13px;margin:0;color:var(--text-muted);font-weight:700;}
 .listen-video .listen-speaker .btns{display:flex;gap:6px;flex:0 0 auto;}
@@ -1027,10 +1028,22 @@ input.invalid{border-color:var(--red) !important;}
             <label class="grow"><span data-i18n="lbl_tts_voice">Voice (optional)</span>
               <input id="tts-voice" type="text" autocomplete="off" spellcheck="false" data-i18n-ph="ph_tts_voice" placeholder="e.g. Samantha, Linh, Milena">
             </label>
+            <button id="tts-mic" class="btn" type="button" data-i18n-title="hint_tts_mic" title="Click to talk, click again to send — or hold while talking">
+              <span class="spinner hidden" id="tts-mic-spinner"></span>
+              <span class="ico" data-icon="mic"></span><span id="tts-mic-label" data-i18n="btn_tts_mic">Talk</span>
+            </button>
             <button id="tts-speak" class="btn btn-primary" type="button">
               <span class="spinner hidden" id="tts-spinner"></span>
               <span class="ico" data-icon="volume"></span><span data-i18n="btn_speak">Speak</span>
             </button>
+          </div>
+          <div class="control-row">
+            <label class="switch-row">
+              <input id="tts-mic-auto" class="switch-input" type="checkbox" checked>
+              <span class="switch-track"></span>
+              <span class="switch-text"><span class="switch-label" data-i18n="lbl_tts_mic_auto">Play right after talking</span>
+                <span class="switch-hint" data-i18n="hint_tts_mic_auto">Off = put the words in the box so you can check them first</span></span>
+            </label>
           </div>
           <div class="control-row">
             <label class="grow"><span data-i18n="lbl_audio_file">Audio file (mp3, wav, ogg, m4a...)</span>
@@ -1545,6 +1558,11 @@ input.invalid{border-color:var(--red) !important;}
       lbl_volume: 'Volume (%)', lbl_tts_text: 'Text to speak', ph_tts_text: 'Type what the bot should say...',
       lbl_tts_voice: 'Voice (optional)', ph_tts_voice: 'e.g. Samantha, Linh, Milena',
       lbl_tts_lang: 'Language', opt_lang_auto: 'Auto-detect',
+      btn_tts_mic: 'Talk', btn_tts_mic_stop: 'Send', hint_tts_mic: 'Click to talk, click again to send — or hold while talking',
+      lbl_tts_mic_auto: 'Play right after talking', hint_tts_mic_auto: 'Off = put the words in the box so you can check them first',
+      err_mic_insecure: 'The browser only allows the microphone on https:// or localhost. Open the dashboard through localhost or the tunnel link.',
+      err_mic_denied: 'Microphone access was blocked. Allow it in the browser and try again.', err_mic_nothing: 'Didn’t catch any words — try again.',
+      msg_mic_heard: 'Heard: ',
       btn_speak: 'Speak', lbl_audio_file: 'Audio file (mp3, wav, ogg, m4a...)',
       btn_play_file: 'Play file', btn_stop_audio: 'Stop audio', btn_audio_bot: 'Audio',
       msg_audio_playing: 'Playing on {n}/{total} bot(s).', msg_audio_stopped: 'Stopped audio on {n} bot(s).',
@@ -1740,6 +1758,11 @@ input.invalid{border-color:var(--red) !important;}
       lbl_volume: 'Âm lượng (%)', lbl_tts_text: 'Nội dung đọc', ph_tts_text: 'Nhập nội dung bot sẽ nói...',
       lbl_tts_voice: 'Giọng đọc (tuỳ chọn)', ph_tts_voice: 'VD: Samantha, Linh, Milena',
       lbl_tts_lang: 'Ngôn ngữ', opt_lang_auto: 'Tự nhận diện',
+      btn_tts_mic: 'Nói', btn_tts_mic_stop: 'Gửi', hint_tts_mic: 'Bấm để nói, bấm lần nữa để gửi — hoặc giữ nút trong lúc nói',
+      lbl_tts_mic_auto: 'Phát ngay sau khi nói', hint_tts_mic_auto: 'Tắt = chỉ điền chữ vào ô để kiểm tra trước',
+      err_mic_insecure: 'Trình duyệt chỉ cho dùng micro trên https:// hoặc localhost. Hãy mở dashboard qua localhost hoặc link tunnel.',
+      err_mic_denied: 'Micro bị chặn. Hãy cho phép trong trình duyệt rồi thử lại.', err_mic_nothing: 'Không nghe được chữ nào — thử lại nhé.',
+      msg_mic_heard: 'Đã nghe: ',
       btn_speak: 'Đọc', lbl_audio_file: 'File âm thanh (mp3, wav, ogg, m4a...)',
       btn_play_file: 'Phát file', btn_stop_audio: 'Dừng phát', btn_audio_bot: 'Âm thanh',
       msg_audio_playing: 'Đang phát trên {n}/{total} bot.', msg_audio_stopped: 'Đã dừng phát trên {n} bot.',
@@ -3308,6 +3331,131 @@ input.invalid{border-color:var(--red) !important;}
   });
   ttsText.addEventListener('keydown', function(event){
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { ttsSpeak.click(); }
+  });
+
+  /* ---------- Talk instead of typing: mic → Whisper → same TTS voice ---------- */
+  var ttsMic = $('tts-mic'), ttsMicLabel = $('tts-mic-label'), ttsMicSpinner = $('tts-mic-spinner'), ttsMicAuto = $('tts-mic-auto');
+  var STT_RATE = 16000, MIC_MAX_SECONDS = 60, MIC_HOLD_MS = 350;
+  var mic = {stream: null, ctx: null, node: null, chunks: [], rate: 48000, startedAt: 0, pressedAt: 0, timer: null, busy: false};
+  try { ttsMicAuto.checked = localStorage.getItem('mgl_tts_mic_auto') !== '0'; } catch (e) {}
+  ttsMicAuto.addEventListener('change', function(){
+    try { localStorage.setItem('mgl_tts_mic_auto', ttsMicAuto.checked ? '1' : '0'); } catch (e) {}
+  });
+  function micRecording(){ return !!mic.stream; }
+  function micSetUi(){
+    var rec = micRecording();
+    ttsMic.classList.toggle('recording', rec);
+    if (rec) {
+      var secs = Math.floor((performance.now() - mic.startedAt) / 1000);
+      ttsMicLabel.textContent = t('btn_tts_mic_stop') + ' ' + Math.floor(secs / 60) + ':' + ('0' + (secs % 60)).slice(-2);
+    } else {
+      ttsMicLabel.textContent = t('btn_tts_mic');
+    }
+  }
+  function micStart(){
+    if (mic.busy || micRecording()) { return; }
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast(t('err_mic_insecure'), 'error'); return;
+    }
+    mic.busy = true;
+    navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}})
+      .then(function(stream){
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        var ctx = new Ctx();
+        var src = ctx.createMediaStreamSource(stream);
+        var node = ctx.createScriptProcessor(4096, 1, 1);
+        mic.chunks = []; mic.rate = ctx.sampleRate;
+        node.onaudioprocess = function(e){ mic.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+        src.connect(node); node.connect(ctx.destination); // output stays silent; needed for processing to run
+        mic.stream = stream; mic.ctx = ctx; mic.node = node;
+        mic.startedAt = performance.now();
+        mic.timer = setInterval(function(){
+          micSetUi();
+          if (performance.now() - mic.startedAt > MIC_MAX_SECONDS * 1000) { micStop(true); }
+        }, 250);
+        mic.busy = false;
+        micSetUi();
+      })
+      .catch(function(){ mic.busy = false; toast(t('err_mic_denied'), 'error'); });
+  }
+  function micRelease(){
+    if (mic.timer) { clearInterval(mic.timer); mic.timer = null; }
+    if (mic.node) { try { mic.node.disconnect(); } catch (e) {} mic.node.onaudioprocess = null; }
+    if (mic.stream) { mic.stream.getTracks().forEach(function(tr){ tr.stop(); }); }
+    if (mic.ctx) { try { mic.ctx.close(); } catch (e) {} }
+    mic.stream = null; mic.ctx = null; mic.node = null;
+  }
+  function micToWav(chunks, rate){
+    var total = 0;
+    chunks.forEach(function(c){ total += c.length; });
+    var input = new Float32Array(total), off = 0;
+    chunks.forEach(function(c){ input.set(c, off); off += c.length; });
+    // Downsample to 16 kHz by averaging each output sample's input span (cheap low-pass).
+    var ratio = rate / STT_RATE, outLen = Math.floor(total / ratio);
+    var pcm = new Int16Array(outLen);
+    for (var i = 0; i < outLen; i++) {
+      var a = Math.floor(i * ratio), b = Math.min(total, Math.max(a + 1, Math.floor((i + 1) * ratio)));
+      var sum = 0;
+      for (var j = a; j < b; j++) { sum += input[j]; }
+      var v = Math.max(-1, Math.min(1, sum / (b - a)));
+      pcm[i] = v < 0 ? v * 32768 : v * 32767;
+    }
+    var buf = new ArrayBuffer(44 + pcm.length * 2), view = new DataView(buf);
+    function str(o, s){ for (var k = 0; k < s.length; k++) { view.setUint8(o + k, s.charCodeAt(k)); } }
+    str(0, 'RIFF'); view.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVE');
+    str(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, STT_RATE, true); view.setUint32(28, STT_RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    str(36, 'data'); view.setUint32(40, pcm.length * 2, true);
+    new Int16Array(buf, 44).set(pcm);
+    return buf;
+  }
+  function micStop(send){
+    if (!micRecording()) { return; }
+    var chunks = mic.chunks, rate = mic.rate, seconds = (performance.now() - mic.startedAt) / 1000;
+    micRelease();
+    micSetUi();
+    if (!send) { return; }
+    if (seconds < 0.4 || !chunks.length) { toast(t('err_mic_nothing'), 'error'); return; }
+    var headers = {'Content-Type': 'audio/wav'};
+    if (token) { headers['Authorization'] = 'Bearer ' + token; }
+    mic.busy = true;
+    setBusy(ttsMic, ttsMicSpinner, true);
+    fetch('/api/audio/stt?language=' + encodeURIComponent(ttsLang.value || 'auto'), {method: 'POST', headers: headers, body: micToWav(chunks, rate)})
+      .then(function(res){
+        if (res.status === 401) { doLogout(); return null; }
+        return res.json().then(function(data){ return {status: res.status, data: data}; });
+      })
+      .catch(function(){ return {status: 0, data: null}; })
+      .then(function(res){
+        mic.busy = false;
+        setBusy(ttsMic, ttsMicSpinner, false);
+        if (!res) { return; }
+        if (res.status !== 200 || !res.data) { toast((res.data && res.data.detail) || t('err_request_failed'), 'error'); return; }
+        var text = String(res.data.text || '').trim();
+        if (!text) { toast(t('err_mic_nothing'), 'error'); return; }
+        ttsText.value = text;
+        if (ttsMicAuto.checked) { ttsSpeak.click(); }
+        else { toast(t('msg_mic_heard') + text, 'success'); ttsText.focus(); }
+      });
+  }
+  // Click = toggle; press-and-hold = talk while held, send on release.
+  ttsMic.addEventListener('pointerdown', function(event){
+    if (event.button !== 0) { return; }
+    mic.pressedAt = performance.now();
+    if (!micRecording()) { micStart(); mic.pressStarted = true; } else { mic.pressStarted = false; }
+  });
+  ttsMic.addEventListener('pointerup', function(){
+    var held = performance.now() - mic.pressedAt;
+    if (mic.pressStarted) {
+      if (held >= MIC_HOLD_MS) { var wait = setInterval(function(){ if (!mic.busy) { clearInterval(wait); micStop(true); } }, 30); }
+    } else {
+      micStop(true);
+    }
+  });
+  ttsMic.addEventListener('keydown', function(event){
+    if (event.key !== 'Enter' && event.key !== ' ') { return; }
+    event.preventDefault();
+    if (micRecording()) { micStop(true); } else { micStart(); }
   });
   audioPlay.addEventListener('click', function(){
     var file = audioFile.files && audioFile.files[0];

@@ -675,6 +675,39 @@ async def audio_tts(body: TtsBody) -> dict[str, Any]:
     return _audio_result(played, targets, path)
 
 
+STT_MAX_BYTES = 16000 * 2 * 120 + 1024  # 2 minutes of 16 kHz mono 16-bit WAV
+
+
+@router.post("/audio/stt")
+async def audio_stt(request: Request, language: str = "auto") -> dict[str, Any]:
+    """Chuyển giọng nói ghi từ micro trình duyệt (WAV 16 kHz mono) thành văn bản.
+
+    Dùng cùng Whisper với Voice AI (local trước, lỗi thì Groq nếu có key).
+    """
+    import dataclasses
+
+    from core.voice_ai import AIError, transcribe
+
+    wav = await request.body()
+    if len(wav) < 44 or wav[:4] != b"RIFF":
+        raise HTTPException(status_code=400, detail="Cần file WAV")
+    if len(wav) > STT_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="Đoạn ghi âm quá dài (tối đa 2 phút)")
+    cfg = voice_ai.config
+    if language in ("en", "vi", "ru"):
+        cfg = dataclasses.replace(cfg, tts_language=language)  # gợi ý ngôn ngữ cho Whisper
+    elif language == "auto":
+        cfg = dataclasses.replace(cfg, tts_language="auto")
+    try:
+        text, engine = await transcribe(cfg, wav)
+    except AIError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        app_logger.warning("Nhận dạng giọng nói thất bại: %s", exc)
+        raise HTTPException(status_code=400, detail=f"Nhận dạng giọng nói thất bại: {exc}") from exc
+    return {"text": text, "engine": engine}
+
+
 @router.get("/soundboard")
 async def soundboard_list(bot_id: str | None = None) -> dict[str, Any]:
     """Âm thanh soundboard mặc định + của server (lấy qua một bot trong voice)."""
