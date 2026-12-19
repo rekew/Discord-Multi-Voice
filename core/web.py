@@ -326,18 +326,24 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .main-grid{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:16px;align-items:start;}
 /* Tool dock: tabs + one tool visible at a time, scrolls on its own. */
 .side-col{display:flex;flex-direction:column;gap:10px;position:sticky;top:16px;max-height:calc(100vh - 32px);min-height:0;}
-.tool-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:5px;flex:0 0 auto;}
-.tool-tab{min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 4px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s;}
+.tool-tabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:5px;flex:0 0 auto;}
+.tool-tab{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:11px;letter-spacing:-.01em;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s;}
 .tool-tab .ico{width:18px;height:18px;}
 .tool-tab:hover{color:var(--text);background:var(--surface-3);}
 .tool-tab[aria-selected="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
 .tool-panes{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:var(--radius-lg);}
-.tool-pane{display:grid;gap:12px;}
+.tool-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
+.tool-pane>*,.side-col>*,.main-grid>*{min-width:0;}
 .tool-pane[hidden]{display:none;}
 .bots-panel{min-height:200px;}
-@media (max-width:520px){ .tool-tabs{grid-template-columns:repeat(3,minmax(0,1fr));} }
+@media (max-width:520px){ .tool-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));} }
+/* Phones: show every top tab (2 rows of 3) instead of a hidden sideways scroller. */
+@media (max-width:600px){
+  .tab-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;}
+  .tab-bar .tab-btn{min-width:0;padding:8px 6px;}
+}
 @media (max-width:1180px){
-  .main-grid{grid-template-columns:1fr;}
+  .main-grid{grid-template-columns:minmax(0,1fr);}
   .side-col{position:static;max-height:none;order:-1;}
   .tool-panes{overflow:visible;}
   .bottom-grid{grid-template-columns:1fr;}
@@ -464,6 +470,7 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .settings-field:last-child{margin-bottom:0;}
 .field-label{display:block;color:var(--text-muted);font-size:12px;font-weight:600;margin-bottom:5px;}
 .hint{display:block;color:var(--text-faint);font-size:11.5px;font-weight:400;line-height:1.45;}
+.panel>.hint{margin:-4px 0 12px;}
 .webhook-row{display:flex;gap:8px;align-items:stretch;}
 .webhook-row input{flex:1;min-width:0;}
 .webhook-row .btn{flex:0 0 auto;}
@@ -536,6 +543,11 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .audio-file-row.playing{border-color:var(--accent);background:var(--accent-soft);}
 .audio-file-row.playing .name{color:var(--accent);font-weight:600;}
 .audio-file-row.too-big .name{color:var(--red);text-decoration:line-through;}
+.music-list-title{font-size:11.5px;font-weight:700;color:var(--text-faint);text-transform:uppercase;letter-spacing:.04em;margin:4px 0 6px;}
+.music-row .thumb{width:44px;height:28px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface-3);}
+.music-row .meta{flex:1;min-width:0;display:flex;flex-direction:column;}
+.music-row .meta .name{flex:none;}
+.music-row .sub{font-size:11.5px;color:var(--text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #tts-mic.recording{background:var(--red);border-color:var(--red);color:#fff;}
 .listen-video{display:flex;flex-direction:column;gap:6px;margin-top:14px;}
 .listen-video h3{font-size:13px;margin:0;color:var(--text-muted);font-weight:700;}
@@ -820,6 +832,7 @@ input.invalid{border-color:var(--red) !important;}
           <button type="button" class="tool-tab" role="tab" data-tool="rename" aria-selected="false"><span class="ico" data-icon="user"></span><span data-i18n="tool_rename">Rename</span></button>
           <button type="button" class="tool-tab" role="tab" data-tool="chat" aria-selected="false"><span class="ico" data-icon="message"></span><span data-i18n="tool_chat">Chat</span></button>
           <button type="button" class="tool-tab" role="tab" data-tool="sound" aria-selected="false"><span class="ico" data-icon="volume"></span><span data-i18n="tool_sound">Sound</span></button>
+          <button type="button" class="tool-tab" role="tab" data-tool="music" aria-selected="false"><span class="ico" data-icon="music"></span><span data-i18n="tool_music">Music</span></button>
           <button type="button" class="tool-tab" role="tab" data-tool="soundboard" aria-selected="false"><span class="ico" data-icon="smile"></span><span data-i18n="tool_soundboard">Soundboard</span></button>
           <button type="button" class="tool-tab" role="tab" data-tool="ai" aria-selected="false"><span class="ico" data-icon="mic"></span><span data-i18n="tool_ai">Voice AI</span></button>
         </nav>
@@ -1069,7 +1082,45 @@ input.invalid{border-color:var(--red) !important;}
         </section>
 
 
-
+          </div>
+          <div class="tool-pane" data-tool-pane="music" hidden>
+        <section class="panel" id="music-panel">
+          <div class="panel-head"><h2 data-i18n="music_title">Music</h2></div>
+          <span class="hint" data-i18n="music_hint">Search by song name, or paste a YouTube, SoundCloud or Spotify track link.</span>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_audio_target">Play from</span>
+              <select id="music-target"><option value="" data-i18n="opt_audio_all">All bots in voice</option></select>
+            </label>
+            <label><span data-i18n="lbl_volume">Volume</span>
+              <input id="music-volume" type="number" value="100" min="0" max="200" step="10" style="width:90px">
+            </label>
+          </div>
+          <div class="control-row">
+            <label class="grow"><span data-i18n="lbl_music_query">Song or link</span>
+              <input id="music-query" type="text" autocomplete="off" spellcheck="false" maxlength="500" data-i18n-ph="ph_music_query" placeholder="e.g. Daft Punk Get Lucky, or a link">
+            </label>
+            <button id="music-search" class="btn" type="button">
+              <span class="spinner hidden" id="music-search-spinner"></span>
+              <span class="ico" data-icon="search"></span><span data-i18n="btn_music_search">Search</span>
+            </button>
+            <button id="music-play" class="btn btn-primary" type="button">
+              <span class="spinner hidden" id="music-play-spinner"></span>
+              <span class="ico" data-icon="play"></span><span data-i18n="btn_music_play">Play</span>
+            </button>
+          </div>
+          <div id="music-player" class="hidden">
+            <div class="music-list-title" data-i18n="music_now">Now playing</div>
+            <div id="music-now" class="audio-files"></div>
+            <div id="music-queue-wrap" class="hidden">
+              <div class="music-list-title" data-i18n="music_up_next">Up next</div>
+              <div id="music-queue" class="audio-files"></div>
+            </div>
+          </div>
+          <div id="music-results-wrap" class="hidden">
+            <div class="music-list-title" data-i18n="music_results">Results</div>
+            <div id="music-results" class="audio-files"></div>
+          </div>
+        </section>
           </div>
           <div class="tool-pane" data-tool-pane="soundboard" hidden>
         <section class="panel" id="soundboard-panel">
@@ -1445,6 +1496,9 @@ input.invalid{border-color:var(--red) !important;}
   var SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
   function svg(inner){ return SVG_OPEN + inner + '</svg>'; }
   var ICONS = {
+    search: svg('<circle cx="11" cy="11" r="7"/><line x1="21" x2="16.65" y1="21" y2="16.65"/>'),
+    skip: svg('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>'),
+    music: svg('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
     bot: svg('<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><line x1="9" x2="9.01" y1="13" y2="13"/><line x1="15" x2="15.01" y1="13" y2="13"/>'),
     server: svg('<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>'),
     wifi: svg('<path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" x2="12.01" y1="20" y2="20"/>'),
@@ -1517,7 +1571,7 @@ input.invalid{border-color:var(--red) !important;}
       stats_mode: 'Mode', stats_uptime: 'Uptime', stats_tokens: 'Tokens',
       title_copy_tunnel: 'Copy tunnel URL', btn_copy: 'Copy', title_logout: 'Logout', btn_logout: 'Logout',
       stat_total: 'Total Bots', stat_online: 'Online', stat_in_voice: 'In Voice', stat_errors: 'Errors',
-      bots_title: 'Bots', tool_session: 'Session', tool_rename: 'Rename', tool_chat: 'Chat', tool_sound: 'Playback', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Rename bots', no_bots: 'No bots yet',
+      bots_title: 'Bots', tool_session: 'Session', tool_rename: 'Rename', tool_chat: 'Chat', tool_sound: 'Playback', tool_music: 'Music', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Rename bots', no_bots: 'No bots yet',
       tab_messages: 'Messages', inbox_bots: 'Bots', inbox_conversations: 'Conversations', ph_inbox_search: 'Search conversations',
       inbox_pick_bot: 'Pick a bot.', inbox_no_chat: 'No conversation selected', inbox_no_convos: 'No conversations yet.',
       inbox_no_bots: 'No ready bots.', inbox_load_older: 'Load older messages', inbox_empty_chat: 'No messages yet.',
@@ -1641,6 +1695,12 @@ input.invalid{border-color:var(--red) !important;}
       msg_tokens_saved: 'Saved {n} tokens.', msg_logs_cleared: 'Logs cleared.',
       msg_saved: 'Saved successfully.',
       confirm_title: 'Confirm action',
+      music_title: 'Music', music_hint: 'Search by song name, or paste a YouTube, SoundCloud or Spotify track link.',
+      lbl_music_query: 'Song or link', ph_music_query: 'e.g. Daft Punk Get Lucky, or a link',
+      btn_music_search: 'Search', btn_music_play: 'Play', music_now: 'Now playing', music_up_next: 'Up next', music_results: 'Results',
+      music_downloading: 'Loading…', btn_music_play_now: 'Play now', btn_music_queue: 'Add to queue', btn_music_skip: 'Skip', btn_music_remove: 'Remove',
+      err_music_query: 'Enter a song name or a link.', msg_music_playing: 'Playing: {title}', msg_music_queued: 'Added to queue (#{n}): {title}',
+      msg_music_skipped: 'Skipped.', music_from: 'from {source}', err_music_failed: 'Couldn’t play “{title}”: {message}',
       confirm_relay_reset_msg: 'Forget the kicked tokens? Relay will send them in again, starting from the top of the list.',
       msg_relay_reset: 'Cleared {n} kicked token(s).',
       confirm_stop_msg: 'Stop all bots and disconnect them from voice channels?',
@@ -2098,6 +2158,7 @@ input.invalid{border-color:var(--red) !important;}
     renderSoundboardTargets(bots);
     renderListenBots(bots);
     renderPlaylistStatus(summary.playlist);
+    renderMusic(summary.music);
     renderInboxBots(bots);
     renderDmBots(bots);
     renderVoiceAiBots(bots);
@@ -3098,7 +3159,6 @@ input.invalid{border-color:var(--red) !important;}
     try { localStorage.setItem(TTS_LANG_KEY, ttsLang.value); } catch (e) {}
   });
   function renderAudioTargets(bots){
-    var current = audioTarget.value;
     var options = ['<option value="">' + esc(t('opt_audio_all')) + '</option>'];
     bots.forEach(function(bot){
       if (!bot.id || !bot.is_in_voice) { return; }
@@ -3108,12 +3168,16 @@ input.invalid{border-color:var(--red) !important;}
       options.push('<option value="' + esc(bot.id) + '">' + esc(name + where) + '</option>');
     });
     var html = options.join('');
-    if (audioTarget.getAttribute('data-html') !== html) {
-      audioTarget.innerHTML = html;
-      audioTarget.setAttribute('data-html', html);
-    }
-    audioTarget.value = current;
-    if (audioTarget.value !== current) { audioTarget.value = ''; }
+    [audioTarget, $('music-target')].forEach(function(select){
+      if (!select) { return; }
+      var current = select.value;
+      if (select.getAttribute('data-html') !== html) {
+        select.innerHTML = html;
+        select.setAttribute('data-html', html);
+      }
+      select.value = current;
+      if (select.value !== current) { select.value = ''; }
+    });
   }
   function audioVolumeValue(){
     var v = parseFloat(audioVolume.value);
@@ -3556,6 +3620,141 @@ input.invalid{border-color:var(--red) !important;}
     if (before !== after) { renderAudioFiles(); }
   }
   audioStop.addEventListener('click', function(){ stopAudio(audioTarget.value); });
+
+  /* ---------- Music (yt-dlp: search by name, YouTube/SoundCloud/Spotify links) ---------- */
+  var musicQuery = $('music-query'), musicSearchBtn = $('music-search'), musicSearchSpinner = $('music-search-spinner');
+  var musicPlayBtn = $('music-play'), musicPlaySpinner = $('music-play-spinner');
+  var musicPlayer = $('music-player'), musicNowEl = $('music-now'), musicQueueWrap = $('music-queue-wrap'), musicQueueEl = $('music-queue');
+  var musicResultsWrap = $('music-results-wrap'), musicResultsEl = $('music-results');
+  var musicTarget = $('music-target'), musicVolume = $('music-volume');
+  var musicResults = [], musicHtml = '', musicErrorAt = null;
+  function musicVolumeValue(){
+    var v = parseFloat(musicVolume.value);
+    if (!isFinite(v)) { v = 100; }
+    return Math.min(Math.max(v, 0), 200) / 100;
+  }
+  function fmtDuration(seconds){
+    if (!seconds && seconds !== 0) { return ''; }
+    seconds = Math.round(seconds);
+    var h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+    var mm = h ? String(m).padStart(2, '0') : String(m);
+    return (h ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0');
+  }
+  function fillIcons(root){
+    Array.prototype.forEach.call(root.querySelectorAll('[data-icon]'), function(el){
+      el.innerHTML = ICONS[el.getAttribute('data-icon')] || '';
+    });
+  }
+  function musicRow(opts){
+    return '<div class="audio-file-row music-row' + (opts.playing ? ' playing' : '') + '">'
+      + (opts.num !== undefined ? '<span class="num">' + opts.num + '</span>' : '')
+      + (opts.thumb ? '<img class="thumb" alt="" loading="lazy" referrerpolicy="no-referrer" src="' + esc(opts.thumb) + '">' : '')
+      + '<span class="meta"><span class="name" title="' + esc(opts.title) + '">' + esc(opts.title) + '</span>'
+      + (opts.sub ? '<span class="sub">' + esc(opts.sub) + '</span>' : '') + '</span>'
+      + (opts.buttons || '') + '</div>';
+  }
+  function iconBtn(attr, value, icon, titleKey){
+    return '<button class="btn" type="button" ' + attr + '="' + value + '" title="' + esc(t(titleKey)) + '"><span class="ico" data-icon="' + icon + '"></span></button>';
+  }
+  function renderMusic(state){
+    var now = state && state.now, queue = (state && state.queue) || [];
+    var err = state && state.error;
+    if (err && err.at !== musicErrorAt) {
+      // First summary after page load: remember the old error without toasting it.
+      if (musicErrorAt !== null || Date.now() / 1000 - err.at < 30) {
+        var msg = String(err.message || '').split(' | ')[0].replace(/^Download failed:\s*/, '');
+        if (msg.length > 160) { msg = msg.slice(0, 160) + '…'; }
+        toast(t('err_music_failed').replace('{title}', err.title).replace('{message}', msg), 'error');
+      }
+      musicErrorAt = err.at;
+    }
+    var html = '';
+    if (now) {
+      var sub = now.status === 'downloading' ? t('music_downloading')
+        : [fmtDuration(now.duration), now.source && now.source !== 'Youtube' && now.source !== 'YouTube' ? t('music_from').replace('{source}', now.source) : ''].filter(Boolean).join(' · ');
+      html = musicRow({title: now.title, sub: sub, thumb: now.thumbnail, playing: now.status === 'playing',
+        buttons: iconBtn('data-music-skip', '1', 'skip', 'btn_music_skip') + iconBtn('data-music-stop', '1', 'stop', 'btn_stop_audio')});
+    }
+    var queueHtml = queue.map(function(item, i){
+      return musicRow({num: i + 1, title: item.title, sub: fmtDuration(item.duration),
+        buttons: iconBtn('data-music-remove', i, 'trash', 'btn_music_remove')});
+    }).join('');
+    var key = html + '|' + queueHtml;
+    if (key === musicHtml) { return; }
+    musicHtml = key;
+    musicPlayer.classList.toggle('hidden', !now && !queue.length);
+    musicNowEl.innerHTML = html;
+    musicQueueWrap.classList.toggle('hidden', !queue.length);
+    musicQueueEl.innerHTML = queueHtml;
+    fillIcons(musicPlayer);
+  }
+  function renderMusicResults(){
+    musicResultsWrap.classList.toggle('hidden', !musicResults.length);
+    musicResultsEl.innerHTML = musicResults.map(function(r, i){
+      var sub = [r.channel, fmtDuration(r.duration)].filter(Boolean).join(' · ');
+      return musicRow({title: r.title, sub: sub, thumb: r.thumbnail,
+        buttons: iconBtn('data-music-now', i, 'play', 'btn_music_play_now') + iconBtn('data-music-add', i, 'plus', 'btn_music_queue')});
+    }).join('');
+    fillIcons(musicResultsEl);
+  }
+  function playMusic(body, playNow, button, spinner){
+    if (button) { setBusy(button, spinner, true); }
+    body.bot_id = musicTarget.value || null;
+    body.volume = musicVolumeValue();
+    body.play_now = playNow;
+    return apiWithStatus('/api/music/play', 'POST', body).then(function(res){
+      if (button) { setBusy(button, spinner, false); }
+      if (res.status === 401) { return; }
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
+      var title = (res.data.track && res.data.track.title) || body.query;
+      toast(playNow ? t('msg_music_playing').replace('{title}', title)
+        : t('msg_music_queued').replace('{n}', res.data.queued).replace('{title}', title), 'success');
+      refreshStatus();
+    });
+  }
+  function searchMusic(){
+    var q = musicQuery.value.trim();
+    if (!q) { toast(t('err_music_query'), 'error'); return; }
+    setBusy(musicSearchBtn, musicSearchSpinner, true);
+    apiWithStatus('/api/music/search', 'POST', {query: q}).then(function(res){
+      setBusy(musicSearchBtn, musicSearchSpinner, false);
+      if (res.status === 401) { return; }
+      if (res.status !== 200 || !res.data) { toast(audioErrorText(res.data), 'error'); return; }
+      musicResults = res.data.results || [];
+      renderMusicResults();
+    });
+  }
+  musicSearchBtn.addEventListener('click', searchMusic);
+  musicPlayBtn.addEventListener('click', function(){
+    var q = musicQuery.value.trim();
+    if (!q) { toast(t('err_music_query'), 'error'); return; }
+    playMusic({query: q}, true, musicPlayBtn, musicPlaySpinner);
+  });
+  musicQuery.addEventListener('keydown', function(event){
+    if (event.key !== 'Enter') { return; }
+    event.preventDefault();
+    // Enter: a link plays right away, a name shows search results.
+    if (/^https?:\/\//i.test(musicQuery.value.trim())) { musicPlayBtn.click(); } else { searchMusic(); }
+  });
+  musicResultsEl.addEventListener('click', function(event){
+    var now = event.target.closest('[data-music-now]'), add = event.target.closest('[data-music-add]');
+    var btn = now || add;
+    if (!btn) { return; }
+    var r = musicResults[parseInt(btn.getAttribute(now ? 'data-music-now' : 'data-music-add'), 10)];
+    if (!r) { return; }
+    btn.disabled = true;
+    playMusic({query: r.url, title: r.title, duration: r.duration}, !!now).then(function(){ btn.disabled = false; });
+  });
+  musicPlayer.addEventListener('click', function(event){
+    var skip = event.target.closest('[data-music-skip]'), rm = event.target.closest('[data-music-remove]');
+    if (event.target.closest('[data-music-stop]')) {
+      stopAudio(musicTarget.value);
+    } else if (skip) {
+      api('/api/music/skip', 'POST').then(function(data){ if (data && data.success) { toast(t('msg_music_skipped'), 'success'); refreshStatus(); } });
+    } else if (rm) {
+      api('/api/music/remove', 'POST', {index: parseInt(rm.getAttribute('data-music-remove'), 10)}).then(function(){ refreshStatus(); });
+    }
+  });
 
   /* ---------- Tabs ---------- */
   var TAB_STORAGE_KEY = 'mgl_active_tab';
