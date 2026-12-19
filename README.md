@@ -55,6 +55,7 @@ Both interfaces share the same engine (`core/engine.py`), the same configuration
 ### Voice Automation
 
 - **Normal Mode** — supply one or more voice channel IDs; tokens are distributed evenly across the channels in round-robin order.
+- **Relay Mode** — one bot per channel at a time. The next token logs in ahead as a standby; when the active bot is kicked (disconnected, moved out, or removed from the server) it is logged out and the standby joins in its place, until the tokens run out. Kicked tokens are saved to `kicked_tokens.txt` (next to `tokens.txt`) and skipped on later starts, so a restart continues down the list; the **Reset** button next to the mode clears it.
 - **Auto-Room Mode** — a configurable number of *leader* tokens join a lobby channel; when a server bot moves them into generated rooms, the remaining tokens are distributed across every detected room.
 - **24/7 persistence** — bots hold their voice session, report gateway latency, and surface connection errors in real time.
 
@@ -403,7 +404,7 @@ All endpoints are mounted under `/api`. Except for `POST /api/login`, every requ
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/login` | `{"password": "..."}` | `{"token", "expires_in"}` · `401 {"error":"Wrong password"}` |
 | `GET` | `/api/status` | — | Bot summary merged with tunnel status |
-| `POST` | `/api/start` | `{"mode": "normal"\|"auto_room", "channel_ids": ["..."], "delay": 5, "leader_count": 5}` | `{"success", "message"}` (runs in background) |
+| `POST` | `/api/start` | `{"mode": "normal"\|"auto_room"\|"relay", "channel_ids": ["..."], "delay": 5, "leader_count": 5}` | `{"success", "message"}` (runs in background) |
 | `POST` | `/api/stop` | — | `{"success", "message"}` |
 | `POST` | `/api/toggle` | `{"bot_id"?, "mute"?, "deaf"?, "video"?, "stream"?}` | `{"success", "affected"}` |
 | `POST` | `/api/rename` | `{"bot_id"?, "name": "..."}` | `{"success", "affected"}` |

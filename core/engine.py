@@ -50,6 +50,31 @@ LOGIN_TIMEOUT_SECONDS = 30.0
 READY_TIMEOUT_SECONDS = 120.0
 # Time to wait for a leader to be moved to a new room in auto-room.
 AUTO_ROOM_LEADER_TIMEOUT_SECONDS = 180.0
+# Tokens kicked in relay mode (kept next to the token file, survives restarts).
+RELAY_KICKED_FILE = "kicked_tokens.txt"
+# First gateway connection attempts per bot before giving up (see _connect_with_retry).
+GATEWAY_CONNECT_ATTEMPTS = 3
+# Soft open-file limit to request at startup. Each bot holds several descriptors
+# (gateway + voice sockets, curl handles, ffmpeg pipes, audio files), and macOS
+# defaults to 256, which a few dozen bots exhaust -> "Too many open files" and
+# curl "(27) Out of memory".
+OPEN_FILE_LIMIT_TARGET = 10240
+
+
+def raise_open_file_limit(target: int = OPEN_FILE_LIMIT_TARGET) -> None:
+    """Raise this process's soft RLIMIT_NOFILE toward ``target`` (no-op on Windows)."""
+    try:
+        import resource
+    except ImportError:
+        return
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        wanted = target if hard == resource.RLIM_INFINITY else min(target, hard)
+        if soft != resource.RLIM_INFINITY and soft < wanted:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (wanted, hard))
+            app_logger.info("Raised open-file limit from %d to %d", soft, wanted)
+    except (ValueError, OSError) as exc:
+        app_logger.warning("Could not raise the open-file limit: %s", exc)
 
 
 
@@ -555,6 +580,20 @@ class Bot(discord.Client):
         self.on_state_change: Callable[[BotState], Any] | None = None
         # New DM message (sent/received) -> BotManager pushes it to the dashboard in realtime.
         self.on_dm_event: Callable[[dict[str, Any]], Any] | None = None
+        # Join the target channel as soon as the bot is ready (relay standbys wait).
+        self.auto_join: bool = True
+        # Relay mode: watch for being removed from voice by someone else.
+        self.watch_voice: bool = False
+        self._watch_guild_id: int | None = None
+        # True while the bot itself leaves/rejoins voice (e.g. to open audio), so
+        # that brief gap isn't mistaken for a kick.
+        self._self_leaving: bool = False
+        self.voice_lost: asyncio.Event = asyncio.Event()
+        # Set on every on_ready (unlike wait_until_ready, usable before login()).
+        self.ready_event: asyncio.Event = asyncio.Event()
+        self.voice_lost_reason: str | None = None
+        # "active" / "standby" / "out" in relay mode, else None.
+        self.relay_role: str | None = None
 
     # ------------------------------------------------------------------
     # State helpers
@@ -665,6 +704,7 @@ class Bot(discord.Client):
             "is_playing": self.is_playing,
             "is_listening": self.is_listening,
             "is_leader": self.is_leader,
+            "relay_role": self.relay_role,
             "error": self.error,
             "latency_ms": self.latency_ms,
             "uptime_seconds": self.uptime_seconds,
@@ -707,11 +747,33 @@ class Bot(discord.Client):
         """Event fired when the bot logs in successfully."""
         self.ready_at = time.time()
         self.error = None
+        self.ready_event.set()
         app_logger.info(
             "Logged in: %s (%s...)", self.user, self.token_str[:6]
         )
-        await self.join_vc()
+        if self.auto_join:
+            await self.join_vc()
         self.notify_state_change()
+
+    def watch_for_voice_loss(self) -> None:
+        """Start reporting (via ``voice_lost``) when someone else removes the bot from voice."""
+        channel = self._current_voice_channel()
+        self._watch_guild_id = channel.guild.id if channel is not None else None
+        self.voice_lost.clear()
+        self.voice_lost_reason = None
+        self.watch_voice = True
+
+    def _mark_voice_lost(self, reason: str) -> None:
+        if self.voice_lost.is_set():
+            return
+        self.voice_lost_reason = reason
+        app_logger.warning("%s was %s", self.user, reason)
+        self.voice_lost.set()
+
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        """Kicked/banned from (or left) a server: relay treats it as losing voice."""
+        if self.watch_voice and guild.id == self._watch_guild_id:
+            self._mark_voice_lost(f"removed from the server {guild.name}")
 
     async def on_message(self, message: discord.Message) -> None:
         """Push DM / group DM messages (including the bot's own) to the dashboard."""
@@ -770,6 +832,19 @@ class Bot(discord.Client):
                 after.channel.name,
                 after.channel.id,
             )
+
+        if (
+            self.watch_voice
+            and not self._self_leaving
+            and before.channel is not None
+            and before.channel.id == self.target_channel_id
+            and (after.channel is None or after.channel.id != self.target_channel_id)
+        ):
+            # Our own moves update target_channel_id first, so this is someone else.
+            if after.channel is None:
+                self._mark_voice_lost("disconnected from voice (kicked)")
+            else:
+                self._mark_voice_lost(f"moved out to {after.channel.name}")
 
         self.is_connected = after.channel is not None
         if after.channel is None and self.is_streaming:
@@ -1144,12 +1219,16 @@ class Bot(discord.Client):
         # The bot is in the channel via change_voice_state (gateway only); Discord
         # doesn't send VOICE_SERVER_UPDATE when rejoining the same channel, so
         # leave first, then connect, to avoid waiting pointlessly for a timeout.
-        with contextlib.suppress(Exception):
-            await guild.change_voice_state(channel=None)
-        await asyncio.sleep(0.5)
-        vc = await channel.connect(
-            timeout=20.0, reconnect=True, self_deaf=self_deaf, self_mute=False
-        )
+        self._self_leaving = True
+        try:
+            with contextlib.suppress(Exception):
+                await guild.change_voice_state(channel=None)
+            await asyncio.sleep(0.5)
+            vc = await channel.connect(
+                timeout=20.0, reconnect=True, self_deaf=self_deaf, self_mute=False
+            )
+        finally:
+            self._self_leaving = False
         self.vc = vc
         return vc
 
@@ -1462,7 +1541,11 @@ class BotManager:
         self._starting: bool = False  # prevent duplicate START (even during preflight filtering)
         self.state_listeners: list[StateListener] = []
         self.dm_listeners: list[Callable[[dict[str, Any]], Any]] = []
-        self.active_mode: str = "idle"  # "idle" / "normal" / "auto_room"
+        self.active_mode: str = "idle"  # "idle" / "normal" / "auto_room" / "relay"
+        # Relay mode: tokens not used yet, and one running task per channel slot.
+        self._relay_queue: list[str] = []
+        self._relay_tasks: list[asyncio.Task] = []
+        self._relay_kicked: set[str] = set()
         # Soundboard looped N times (runs in the background, stoppable from the dashboard).
         self._soundboard_task: asyncio.Task | None = None
         # Playlist of several files: played one after another, each after the previous finishes.
@@ -1622,10 +1705,21 @@ class BotManager:
 
         Returns how many tokens were actually added (not already in the file).
         """
-        if not dead_tokens:
+        added = self._append_to_token_list("dead_tokens.txt", dead_tokens)
+        if added:
+            app_logger.info("Added %d expired tokens to dead_tokens.txt", added)
+        return added
+
+    def _sibling_token_file(self, name: str) -> Path:
+        """A file that sits next to the token file (e.g. dead/kicked lists)."""
+        return _resolve_tokens_path(self.tokens_file).with_name(name)
+
+    def _append_to_token_list(self, name: str, tokens: list[str]) -> int:
+        """Append ``tokens`` (deduped) to the list file ``name``; returns how many were new."""
+        if not tokens:
             return 0
 
-        path = _resolve_tokens_path(self.tokens_file).with_name("dead_tokens.txt")
+        path = self._sibling_token_file(name)
         existing: set[str] = set()
         needs_newline = False
         if path.exists():
@@ -1635,7 +1729,7 @@ class BotManager:
 
         fresh: list[str] = []
         seen: set[str] = set(existing)
-        for token in dead_tokens:
+        for token in tokens:
             if token not in seen:
                 fresh.append(token)
                 seen.add(token)
@@ -1650,10 +1744,36 @@ class BotManager:
                 handle.write(f"{token}\n")
         with contextlib.suppress(OSError):
             os.chmod(path, 0o600)
-        app_logger.info(
-            "Added %d expired tokens to %s", len(fresh), path
-        )
         return len(fresh)
+
+    # ------------------------------------------------------------------
+    # Relay: tokens kicked in relay mode stay out across restarts
+    # ------------------------------------------------------------------
+    def load_relay_kicked(self) -> set[str]:
+        """Read ``kicked_tokens.txt`` (tokens relay mode must not send in again)."""
+        path = self._sibling_token_file(RELAY_KICKED_FILE)
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        self._relay_kicked = {line.strip() for line in lines if line.strip()}
+        return self._relay_kicked
+
+    def _remember_relay_kick(self, token: str) -> None:
+        self._relay_kicked.add(token)
+        try:
+            self._append_to_token_list(RELAY_KICKED_FILE, [token])
+        except Exception as exc:  # never let a failed save stop the relay
+            app_logger.error("Could not save the kicked token to %s: %s", RELAY_KICKED_FILE, exc)
+
+    def reset_relay_kicked(self) -> int:
+        """Forget all kicked tokens so relay can use them again; returns how many were cleared."""
+        count = len(self.load_relay_kicked())
+        with contextlib.suppress(FileNotFoundError):
+            self._sibling_token_file(RELAY_KICKED_FILE).unlink()
+        self._relay_kicked = set()
+        app_logger.info("Relay: cleared %d kicked token(s); they can be used again.", count)
+        return count
 
     @property
     def is_filtering(self) -> bool:
@@ -1904,6 +2024,41 @@ class BotManager:
     # ------------------------------------------------------------------
     # Startup
     # ------------------------------------------------------------------
+    @staticmethod
+    async def _connect_with_retry(bot: Bot, token: str) -> None:
+        """``bot.connect(reconnect=True)`` that survives a failed *first* handshake.
+
+        discord.py-self only reconnects once a gateway socket exists: if the very
+        first handshake fails (e.g. a CurlError), its reconnect path reads
+        ``self.ws.sequence`` while ``ws`` is still None and dies with a misleading
+        AttributeError. Retry the first connection here with a backoff; after one
+        success the library's own reconnect logic takes over.
+        """
+        for attempt in range(1, GATEWAY_CONNECT_ATTEMPTS + 1):
+            try:
+                await bot.connect(reconnect=True)
+                return
+            except AttributeError:
+                if bot.ws is not None:
+                    raise  # a real AttributeError, not the library's ws=None bug
+                cause = "first gateway connection failed"
+            except Exception as exc:
+                if bot.ws is not None or bot.is_closed():
+                    raise
+                cause = f"first gateway connection failed: {exc}"
+            if bot.is_closed():
+                return
+            if attempt == GATEWAY_CONNECT_ATTEMPTS:
+                raise RuntimeError(
+                    f"Gateway connection failed after {attempt} attempts ({cause})"
+                )
+            retry = 5.0 * attempt + random.uniform(0, 3)
+            app_logger.warning(
+                "Bot %s...: %s; retrying in %.1fs (%d/%d)",
+                token[:6], cause, retry, attempt, GATEWAY_CONNECT_ATTEMPTS,
+            )
+            await asyncio.sleep(retry)
+
     async def safe_start_bot(self, bot: Bot, token: str) -> None:
         """Wrapper that runs a bot safely, catching login errors and updating state.
 
@@ -1917,7 +2072,7 @@ class BotManager:
         ready_task: asyncio.Task[Any] | None = None
         try:
             await asyncio.wait_for(bot.login(token), timeout=LOGIN_TIMEOUT_SECONDS)
-            connect_task = asyncio.create_task(bot.connect(reconnect=True))
+            connect_task = asyncio.create_task(self._connect_with_retry(bot, token))
             ready_task = asyncio.create_task(bot.wait_until_ready())
             done, _pending = await asyncio.wait(
                 {connect_task, ready_task},
@@ -2163,9 +2318,163 @@ class BotManager:
 
         app_logger.info("DONE! Distributed all %d tokens.", total)
 
+    async def start_relay(
+        self, channel_ids: list[int] | None = None, delay: float = 5.0
+    ) -> None:
+        """Relay mode: one bot per channel; when it is kicked, the next token takes over.
+
+        The next bot logs in ahead of time and waits as a standby (not in voice),
+        so a replacement joins within seconds. Kicked bots are logged out. Stops
+        when the tokens run out.
+        """
+        if self.bots or self._starting:
+            app_logger.warning(
+                "Skipping START: bots are already active or starting (stop before starting again)."
+            )
+            return
+        self._starting = True
+        try:
+            if channel_ids:
+                self.channel_ids = list(channel_ids)
+            if not self.channel_ids:
+                app_logger.error("No voice channel configured to start.")
+                return
+            await self._maybe_auto_filter()
+            kicked = self.load_relay_kicked()
+            tokens = [t for t in self._launchable_tokens() if len(t) >= 5]
+            skipped = sum(1 for t in tokens if t in kicked)
+            tokens = [t for t in tokens if t not in kicked]
+            if skipped:
+                app_logger.info(
+                    "Relay: skipping %d token(s) kicked earlier (see %s).",
+                    skipped,
+                    RELAY_KICKED_FILE,
+                )
+            if not tokens:
+                app_logger.error(
+                    "No tokens left to launch (all kicked or filtered); "
+                    "reset the kicked list to start over."
+                )
+                return
+            self.active_mode = "relay"
+            self.start_timestamp = time.time()
+            self._relay_queue = tokens
+            app_logger.info(
+                "Relay mode: %d token(s), one bot at a time in %d channel(s).",
+                len(tokens),
+                len(self.channel_ids),
+            )
+            self._relay_tasks = [
+                asyncio.create_task(self._relay_slot(channel_id, delay))
+                for channel_id in self.channel_ids
+            ]
+        finally:
+            self._starting = False
+
+    async def _relay_next_ready_bot(self, channel_id: int) -> Bot | None:
+        """Log in queued tokens until one is ready (as a standby); None when out of tokens."""
+        while self._relay_queue and self.active_mode == "relay":
+            token = self._relay_queue.pop(0)
+            if token in self._relay_kicked:
+                continue
+            bot = self._create_bot(token, channel_id)
+            bot.auto_join = False
+            bot.relay_role = "standby"
+            run_task = asyncio.create_task(self.safe_start_bot(bot, token))
+            ready_task = asyncio.create_task(bot.ready_event.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {run_task, ready_task}, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                if not ready_task.done():
+                    ready_task.cancel()
+            if ready_task in done and not run_task.done():
+                bot._relay_run_task = run_task  # type: ignore[attr-defined]
+                app_logger.info(
+                    "Relay standby ready: %s (%d token(s) left in queue)",
+                    bot.user,
+                    len(self._relay_queue),
+                )
+                bot.notify_state_change()
+                return bot
+            # Login failed; safe_start_bot already set bot.error. Try the next token.
+            bot.relay_role = "out"
+            bot.notify_state_change()
+        return None
+
+    async def _retire_relay_bot(self, bot: Bot, reason: str) -> None:
+        """Log out a relay bot that is done (kicked or failed), keeping it listed."""
+        bot.watch_voice = False
+        bot.relay_role = "out"
+        bot.error = reason
+        with contextlib.suppress(Exception):
+            await bot.close()
+        bot.notify_state_change()
+
+    async def _relay_slot(self, channel_id: int, delay: float) -> None:
+        """Keep one bot in ``channel_id``, replacing it each time it is removed."""
+        next_task: asyncio.Task[Bot | None] | None = None
+        try:
+            while self.active_mode == "relay":
+                if next_task is None:
+                    next_task = asyncio.create_task(self._relay_next_ready_bot(channel_id))
+                bot = await next_task
+                next_task = None
+                if bot is None:
+                    app_logger.warning(
+                        "Relay: out of tokens for channel %s; nobody left to send in.",
+                        channel_id,
+                    )
+                    return
+
+                bot.target_channel_id = channel_id
+                if not await bot.join_vc():
+                    await self._retire_relay_bot(bot, bot.error or "Could not join voice")
+                    continue
+                bot.relay_role = "active"
+                bot.auto_join = True  # rejoin by itself after a gateway re-identify
+                bot.watch_for_voice_loss()
+                bot.notify_state_change()
+
+                # Warm up the replacement while this one holds the channel.
+                next_task = asyncio.create_task(self._relay_next_ready_bot(channel_id))
+
+                lost = asyncio.create_task(bot.voice_lost.wait())
+                run_task: asyncio.Task[Any] = bot._relay_run_task  # type: ignore[attr-defined]
+                try:
+                    await asyncio.wait({lost, run_task}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    lost.cancel()
+                if self.active_mode != "relay":
+                    return
+                reason = (
+                    f"Kicked: {bot.voice_lost_reason}"
+                    if bot.voice_lost.is_set()
+                    else f"Dropped: {bot.error or 'connection closed'}"
+                )
+                if bot.voice_lost.is_set():
+                    # Remembered on disk so a restart doesn't send it in again.
+                    self._remember_relay_kick(bot.token_str)
+                app_logger.info("Relay: %s is out (%s); sending the next one.", bot.user, reason)
+                await self._retire_relay_bot(bot, reason)
+                if delay > 0:
+                    await asyncio.sleep(delay)
+        finally:
+            # A half-started standby stays in self.bots, so stop_all() closes it.
+            if next_task is not None:
+                next_task.cancel()
+
     async def stop_all(self) -> None:
         """Close all bots and return the system to idle."""
         self.stop_soundboard_loop()
+        self.active_mode = "idle"
+        for task in self._relay_tasks:
+            task.cancel()
+        if self._relay_tasks:
+            await asyncio.gather(*self._relay_tasks, return_exceptions=True)
+        self._relay_tasks = []
+        self._relay_queue = []
         app_logger.info("Stopping %d bots...", len(self.bots))
         if self.bots:
             await asyncio.gather(
@@ -2842,6 +3151,7 @@ class BotManager:
                     for item in self.music_queue
                 ],
             },
+            "relay_kicked": len(self._relay_kicked),
             "bots": [bot.to_dict() for bot in self.bots],
         }
 
