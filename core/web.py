@@ -214,21 +214,35 @@ _DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>kwishtt</title>
+<title>Chorus</title>
 <style>
 :root{
-  --bg:#1e1f22; --surface:#2b2d31; --surface-2:#313338; --surface-3:#383a40;
-  --border:#3f4147; --border-strong:#4e5058;
-  --text:#f2f3f5; --text-muted:#b5bac1; --text-faint:#949ba4;
-  --accent:#5865f2; --accent-hover:#4752c4; --accent-soft:rgba(88,101,242,.16);
-  --green:#23a55a; --yellow:#f0b232; --red:#f23f43; --gray:#80848e;
-  --radius:10px; --radius-lg:14px;
-  --shadow:0 12px 32px rgba(0,0,0,.5);
-  --mono:"Cascadia Code","Fira Code",Consolas,"Courier New",monospace;
+  --bg:#0b0a16; --bg-2:#100e20; --surface:#14122a; --surface-2:#1a1733; --surface-3:#231f42;
+  --border:#262244; --border-strong:#363060;
+  --text:#eeecff; --text-muted:#a9a5c9; --text-faint:#7d79a0;
+  --accent:#7c5cff; --accent-2:#b26bff; --accent-hover:#6a49f5; --accent-soft:rgba(124,92,255,.16);
+  --green:#22c55e; --yellow:#f5b544; --red:#f2545b; --gray:#7d79a0;
+  --radius:12px; --radius-lg:18px;
+  --shadow:0 18px 40px rgba(4,2,20,.55);
+  --glow:0 0 0 1px rgba(124,92,255,.35),0 10px 30px rgba(124,92,255,.18);
+  --console:#08070f;
+  --mono:"JetBrains Mono","Cascadia Code","Fira Code",Consolas,monospace;
+  color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#f4f3fb; --bg-2:#eceafa; --surface:#ffffff; --surface-2:#f6f5fd; --surface-3:#ebe8fb;
+  --border:#e1def3; --border-strong:#cbc6ea;
+  --text:#1b1838; --text-muted:#555079; --text-faint:#8581a6;
+  --accent:#6a49f5; --accent-2:#9b4dff; --accent-hover:#5a39e0; --accent-soft:rgba(106,73,245,.12);
+  --green:#16a34a; --yellow:#d68a00; --red:#e03e46; --gray:#8581a6;
+  --shadow:0 14px 34px rgba(40,30,110,.12);
+  --glow:0 0 0 1px rgba(106,73,245,.35),0 10px 26px rgba(106,73,245,.14);
+  --console:#16142b;
+  color-scheme:light;
 }
 *{box-sizing:border-box;}
 html,body{margin:0;padding:0;}
-body{background:var(--bg);color:var(--text);font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;}
+body{background:var(--bg);color:var(--text);font-family:Inter,"SF Pro Text",-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;}
 .hidden{display:none !important;}
 .mono{font-family:var(--mono);}
 h2{margin:0;font-size:15px;font-weight:600;}
@@ -399,7 +413,7 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .pick-chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);}
 
 /* ---------- Log console ---------- */
-.log-console{height:300px;overflow-y:auto;background:#0f1014;border:1px solid var(--border);border-radius:var(--radius);padding:10px;font-family:var(--mono);font-size:12px;line-height:1.55;}
+.log-console{height:300px;overflow-y:auto;background:var(--console);border:1px solid var(--border);border-radius:var(--radius);padding:10px;font-family:var(--mono);font-size:12px;line-height:1.55;}
 .log-line{white-space:pre-wrap;word-break:break-word;}
 .log-info{color:var(--text);}
 .log-warning{color:var(--yellow);}
@@ -668,6 +682,162 @@ input.invalid{border-color:var(--red) !important;}
   .tab-btn{flex:1 0 auto;min-height:44px;padding:8px 10px;font-size:12.5px;}
   .toast-container{top:auto;bottom:16px;right:10px;left:10px;width:auto;}
 }
+
+/* =====================================================================
+   Chorus theme: sidebar shell, top bar, stat sparklines, bot rows
+   ===================================================================== */
+body{background:radial-gradient(1200px 600px at 85% -10%,rgba(124,92,255,.10),transparent 60%),radial-gradient(900px 500px at -10% 110%,rgba(178,107,255,.08),transparent 60%),var(--bg);background-attachment:fixed;min-height:100vh;}
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;}
+.container{max-width:1560px;width:100%;margin:0;padding:20px 24px 28px;gap:18px;}
+
+/* Panels & controls */
+.panel{background:linear-gradient(180deg,var(--surface),var(--surface) 60%,var(--bg-2));border:1px solid var(--border);border-radius:var(--radius-lg);padding:18px;box-shadow:0 1px 0 rgba(255,255,255,.02) inset;}
+:root[data-theme="light"] .panel{background:var(--surface);box-shadow:0 1px 2px rgba(40,30,110,.05);}
+.panel-head h2{font-size:16px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;}
+.btn{border-radius:10px;}
+.btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:transparent;box-shadow:0 6px 18px rgba(124,92,255,.28);}
+.btn-primary:hover{background:linear-gradient(135deg,var(--accent-hover),var(--accent));border-color:transparent;}
+input[type="text"],input[type="password"],input[type="number"],input[type="search"],select,textarea{background:var(--bg-2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:9px 11px;font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s;}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
+.count{background:var(--accent-soft);border-color:transparent;color:var(--accent);}
+
+/* Sidebar */
+.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px;padding:22px 14px 16px;background:linear-gradient(180deg,var(--bg-2),var(--bg));border-right:1px solid var(--border);overflow:hidden auto;scrollbar-width:none;z-index:50;}
+.brand{display:flex;align-items:center;gap:12px;padding:0 8px 18px;}
+.brand-mark{width:42px;height:42px;border-radius:13px;display:flex;align-items:center;justify-content:center;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 8px 22px rgba(124,92,255,.4);flex:0 0 auto;}
+.brand-mark .ico{width:22px;height:22px;}
+.brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0;}
+.brand-text b{font-size:19px;font-weight:800;letter-spacing:-.02em;}
+.brand-text small{color:var(--text-faint);font-size:11.5px;font-weight:600;}
+.sidebar .tab-bar{display:flex;flex-direction:column;gap:3px;background:none;border:none;padding:0;overflow:visible;}
+.sidebar .tab-btn,.nav-tool{flex:0 0 auto;display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:42px;padding:9px 14px;border-radius:12px;border:1px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left;transition:background .15s,color .15s,box-shadow .15s;}
+.sidebar .tab-btn .ico,.nav-tool .ico{width:18px;height:18px;}
+.sidebar .tab-btn:hover,.nav-tool:hover{background:var(--surface-2);color:var(--text);}
+.sidebar .tab-btn[aria-selected="true"]{background:linear-gradient(135deg,rgba(124,92,255,.32),rgba(124,92,255,.12));border-color:rgba(124,92,255,.45);color:var(--text);box-shadow:var(--glow);}
+:root[data-theme="light"] .sidebar .tab-btn[aria-selected="true"]{background:var(--accent-soft);color:var(--accent);}
+.sidebar .tab-btn[aria-selected="true"] .ico{color:var(--accent-2);}
+.sidebar .tab-btn .inbox-badge{margin-left:auto;}
+.nav-group-title{margin:16px 14px 4px;font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--text-faint);}
+.nav-tools{display:flex;flex-direction:column;gap:2px;}
+.nav-tool{min-height:38px;font-size:13px;}
+.nav-tool.on{color:var(--accent);}
+.sys-card{margin-top:auto;display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface);position:relative;z-index:1;}
+.sys-card b{display:block;font-size:13px;}
+.sys-card small{color:var(--text-faint);font-size:11.5px;}
+.pulse{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 rgba(34,197,94,.6);animation:pulse 2s infinite;flex:0 0 auto;}
+.sys-card.offline .pulse{background:var(--red);animation:none;}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.55);}70%{box-shadow:0 0 0 8px rgba(34,197,94,0);}100%{box-shadow:0 0 0 0 rgba(34,197,94,0);}}
+.sidebar-wave{position:absolute;left:0;bottom:0;width:100%;height:150px;pointer-events:none;opacity:.9;}
+.nav-toggle,.nav-scrim{display:none;}
+
+/* Top bar */
+.topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.chip{display:inline-flex;align-items:center;gap:0;white-space:nowrap;height:40px;padding:0 16px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--text-muted);font-size:13px;}
+.chip b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;margin-left:5px;}
+.chip>.ico,.chip>.chip-dot{margin-right:8px;}
+.chip .health-short{margin-left:6px;}
+.chip .ico{width:16px;height:16px;}
+.chip-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto;}
+.chip-dot.accent{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
+.chip-dot.green{background:var(--green);box-shadow:0 0 0 3px rgba(34,197,94,.15);}
+.topbar .header-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.topbar .tunnel{height:40px;background:var(--surface);}
+.icon-btn.round{width:40px;height:40px;border-radius:50%;background:var(--surface);border:1px solid var(--border);}
+.btn.round{border-radius:999px;height:40px;min-height:40px;background:var(--surface);border:1px solid var(--border);color:var(--text);}
+
+/* Stat cards with sparklines */
+.stats-grid{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;}
+.stat-card{position:relative;overflow:hidden;gap:14px;padding:18px 20px;min-height:96px;border-radius:var(--radius-lg);background:linear-gradient(135deg,var(--surface-2),var(--surface));}
+.stat-card>div{position:relative;z-index:1;}
+.stat-ico{width:50px;height:50px;border-radius:14px;position:relative;z-index:1;color:var(--accent);border-color:transparent;background:var(--accent-soft);}
+.stat-ico .ico{width:24px;height:24px;}
+.stat-value{font-size:26px;font-weight:800;letter-spacing:-.02em;}
+.stat-card.online .stat-ico{border-color:transparent;background:rgba(34,197,94,.14);}
+.stat-card.voice .stat-ico{border-color:transparent;background:rgba(178,107,255,.16);color:var(--accent-2);}
+.stat-card.errors .stat-ico{border-color:transparent;background:rgba(242,84,91,.14);}
+.spark{position:absolute;right:0;bottom:0;width:52%;height:48%;opacity:.95;color:var(--accent);pointer-events:none;}
+.stat-card.online .spark{color:var(--green);}
+.stat-card.voice .spark{color:var(--accent-2);}
+.stat-card.errors .spark{color:var(--red);}
+
+/* Tool dock */
+.main-grid{grid-template-columns:minmax(0,1fr) 470px;gap:18px;}
+.side-col{top:20px;max-height:calc(100vh - 40px);}
+.tool-tabs{padding:6px;gap:6px;border-radius:var(--radius-lg);background:var(--surface);}
+.tool-tab{min-height:62px;border-radius:12px;font-size:11.5px;gap:5px;}
+.tool-tab .ico{width:20px;height:20px;}
+.tool-tab[aria-selected="true"]{background:linear-gradient(160deg,rgba(124,92,255,.30),rgba(124,92,255,.10));border-color:rgba(124,92,255,.5);color:var(--text);box-shadow:var(--glow);}
+:root[data-theme="light"] .tool-tab[aria-selected="true"]{background:var(--accent-soft);color:var(--accent);}
+.tool-tab[aria-selected="true"] .ico{color:var(--accent-2);}
+
+/* Bots */
+.bots-head{flex-wrap:wrap;}
+.bots-tools{display:flex;gap:8px;flex-wrap:wrap;}
+.search-field{position:relative;flex-direction:row;align-items:center;}
+.search-field .ico{position:absolute;left:12px;color:var(--text-faint);pointer-events:none;}
+.search-field input{padding-left:36px;width:220px;border-radius:999px;}
+#bots-filter{border-radius:999px;padding-right:28px;}
+.bots-grid{grid-template-columns:1fr;gap:10px;}
+.bot-card{flex-direction:row;flex-wrap:wrap;align-items:center;gap:14px 18px;padding:14px 16px;border-radius:16px;background:var(--surface-2);}
+.bot-card:hover{border-color:rgba(124,92,255,.45);}
+.bot-card.in-voice{border-color:rgba(124,92,255,.38);background:linear-gradient(135deg,rgba(124,92,255,.10),var(--surface-2) 55%);}
+.bot-main{display:flex;align-items:center;gap:14px;flex:1 1 220px;min-width:0;}
+.avatar-wrap{position:relative;flex:0 0 auto;}
+.avatar-wrap .avatar{width:54px;height:54px;box-shadow:0 0 0 2px var(--surface-2),0 0 0 4px rgba(124,92,255,.35);}
+.presence{position:absolute;right:-1px;bottom:-1px;width:15px;height:15px;border-radius:50%;background:var(--gray);border:3px solid var(--surface-2);}
+.presence.voice,.presence.ready{background:var(--green);}
+.presence.error{background:var(--red);}
+.bot-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;}
+.bot-title{display:flex;align-items:center;gap:10px;min-width:0;}
+.bot-name{font-size:15px;font-weight:700;}
+.bot-details{gap:6px;}
+.bot-details > span{background:var(--bg-2);border:1px solid var(--border);border-radius:999px;padding:2px 9px;}
+.bot-card .bot-error{flex:1 1 100%;}
+.bot-actions{display:flex;flex-wrap:wrap;gap:6px;flex:0 1 auto;}
+.bot-actions .toggle-btn{flex:0 0 auto;width:56px;min-height:58px;flex-direction:column;gap:4px;padding:6px 2px;font-size:11px;border-radius:12px;background:var(--surface);}
+.bot-actions .toggle-btn .ico{width:18px;height:18px;}
+.bot-actions .toggle-btn > span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.bot-actions .sep{width:1px;align-self:stretch;background:var(--border);margin:4px 1px;}
+.badge{padding:3px 10px;font-size:10.5px;}
+.badge-voice{background:rgba(34,197,94,.12);}
+
+/* Misc */
+.toast{border-radius:14px;}
+.modal{border-radius:20px;}
+.login-screen{background:radial-gradient(700px 400px at 50% 0%,rgba(124,92,255,.22),transparent 70%),var(--bg);}
+.login-card{border-radius:24px;padding:40px 32px;background:linear-gradient(180deg,var(--surface-2),var(--surface));}
+.login-logo{width:64px;height:64px;border-radius:20px;border:none;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 12px 30px rgba(124,92,255,.45);}
+.login-logo .ico{width:32px;height:32px;}
+.login-card h1{font-size:26px;font-weight:800;letter-spacing:-.02em;}
+
+/* Responsive shell */
+@media (max-width:1180px){
+  .main-grid{grid-template-columns:minmax(0,1fr);}
+  .side-col{position:static;max-height:none;order:-1;}
+  .search-field input{width:100%;} .bots-tools{width:100%;} .search-field{flex:1;}
+}
+@media (max-width:960px){
+  .app{grid-template-columns:minmax(0,1fr);}
+  .sidebar{position:fixed;left:0;top:0;bottom:0;width:260px;transform:translateX(-100%);transition:transform .2s ease;box-shadow:var(--shadow);}
+  .app.nav-open .sidebar{transform:none;}
+  .app.nav-open .nav-scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:40;}
+  .nav-toggle{display:inline-flex;width:40px;height:40px;border-radius:50%;background:var(--surface);border:1px solid var(--border);}
+  .container{padding:12px 16px 20px;}
+}
+@media (max-width:860px){
+  .topbar .header-right{margin-left:0;width:100%;}
+  .topbar .tunnel{flex:1;min-width:0;}
+  .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+  .stat-card{padding:14px;gap:10px;min-height:84px;}
+  .stat-ico{width:40px;height:40px;border-radius:12px;}
+  .stat-value{font-size:22px;}
+  .spark{width:42%;height:28%;opacity:.75;}
+  .chip{height:36px;padding:0 12px;font-size:12px;}
+  .bot-actions{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));}
+  .bot-actions .toggle-btn{width:auto;}
+  .bot-actions .toggle-btn{flex:1 1 0;width:auto;min-width:0;}
+  .bot-actions .sep{display:none;}
+}
 </style>
 </head>
 <body>
@@ -732,8 +902,8 @@ input.invalid{border-color:var(--red) !important;}
 
 <div id="login-screen" class="login-screen">
   <div class="login-card">
-    <div class="login-logo"><span class="ico" data-icon="bot"></span></div>
-    <h1>kwishtt</h1>
+    <div class="login-logo"><span class="ico" data-icon="waves"></span></div>
+    <h1>Chorus</h1>
     <p class="login-sub" data-i18n="login_sub">Sign in to manage your voice system</p>
     <div class="password-field">
       <input id="password-input" type="password" data-i18n-ph="ph_password" placeholder="Dashboard password" autocomplete="current-password" aria-label="Password">
@@ -746,14 +916,61 @@ input.invalid{border-color:var(--red) !important;}
   </div>
 </div>
 
-<div id="dashboard" class="hidden">
+<div id="dashboard" class="hidden app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <span class="brand-mark"><span class="ico" data-icon="waves"></span></span>
+      <span class="brand-text"><b>Chorus</b><small>Voice fleet manager</small></span>
+    </div>
+      <nav class="tab-bar" role="tablist" aria-orientation="vertical" aria-label="Dashboard sections">
+        <button type="button" class="tab-btn" id="tab-control" role="tab" aria-selected="true" aria-controls="panel-control" data-tab="control" tabindex="0">
+          <span class="ico" data-icon="grid"></span><span data-i18n="tab_control">Dashboard</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-messages" role="tab" aria-selected="false" aria-controls="panel-messages" data-tab="messages" tabindex="-1">
+          <span class="ico" data-icon="message"></span><span data-i18n="tab_messages">Messages</span><span id="inbox-tab-badge" class="inbox-badge hidden">0</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-tokens" role="tab" aria-selected="false" aria-controls="panel-tokens" data-tab="tokens" tabindex="-1">
+          <span class="ico" data-icon="key"></span><span data-i18n="tab_tokens">Tokens</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-log" role="tab" aria-selected="false" aria-controls="panel-log" data-tab="log" tabindex="-1">
+          <span class="ico" data-icon="activity"></span><span data-i18n="tab_log">Log</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-hotkeys" role="tab" aria-selected="false" aria-controls="panel-hotkeys" data-tab="hotkeys" tabindex="-1">
+          <span class="ico" data-icon="keyboard"></span><span data-i18n="tab_hotkeys">Hotkeys</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings" data-tab="settings" tabindex="-1">
+          <span class="ico" data-icon="settings"></span><span data-i18n="tab_settings">Settings</span>
+        </button>
+      </nav>
+    <div class="nav-group-title">Tools</div>
+    <nav class="nav-tools" aria-label="Tools">
+      <button type="button" class="nav-tool" data-goto-tool="session"><span class="ico" data-icon="play"></span><span data-i18n="tool_session">Session</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="sound"><span class="ico" data-icon="volume"></span><span>Voice</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="music"><span class="ico" data-icon="music"></span><span data-i18n="tool_music">Music</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="soundboard"><span class="ico" data-icon="smile"></span><span data-i18n="tool_soundboard">Soundboard</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="ai"><span class="ico" data-icon="mic"></span><span data-i18n="tool_ai">Voice AI</span></button>
+    </nav>
+    <div class="sys-card">
+      <span class="pulse"></span>
+      <div><b id="sys-card-state">System online</b><small><span data-i18n="stats_uptime">Uptime</span> <span id="sys-card-uptime" class="mono">00:00:00</span></small></div>
+    </div>
+    <svg class="sidebar-wave" viewBox="0 0 240 120" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 90 C60 40 110 120 170 70 S230 40 240 50 V120 H0Z" fill="url(#wv1)"/>
+      <path d="M0 105 C50 80 120 115 180 92 S230 80 240 84" fill="none" stroke="url(#wv2)" stroke-width="1.5"/>
+      <defs>
+        <linearGradient id="wv1" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent-2)" stop-opacity="0"/></linearGradient>
+        <linearGradient id="wv2" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".1"/><stop offset=".5" stop-color="var(--accent-2)" stop-opacity=".8"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".1"/></linearGradient>
+      </defs>
+    </svg>
+  </aside>
+  <div class="nav-scrim" id="nav-scrim"></div>
   <div class="container">
 
-    <header class="header">
-      <span class="logo"><span class="logo-mark"><span class="ico" data-icon="bot"></span></span>kwishtt</span>
-      <span class="pill"><span data-i18n="stats_mode">Mode</span>: <b id="stat-mode">—</b></span>
-      <span class="pill"><span data-i18n="stats_uptime">Uptime</span>: <b id="stat-uptime">00:00:00</b></span>
-      <span class="pill"><span class="ico" data-icon="key"></span><span data-i18n="stats_tokens">Tokens</span>: <b id="stat-tokens">0</b><span id="tokens-health-short" class="health-short hidden"></span></span>
+    <header class="topbar">
+      <button id="nav-toggle" class="icon-btn nav-toggle" type="button" aria-label="Menu" aria-expanded="false"><span class="ico" data-icon="menu"></span></button>
+      <span class="chip"><span class="chip-dot accent"></span><span data-i18n="stats_mode">Mode</span>: <b id="stat-mode">—</b></span>
+      <span class="chip"><span class="ico" data-icon="clock"></span><span data-i18n="stats_uptime">Uptime</span>: <b id="stat-uptime">00:00:00</b></span>
+      <span class="chip"><span class="chip-dot green"></span><span data-i18n="stats_tokens">Tokens</span>: <b id="stat-tokens">0</b><span id="tokens-health-short" class="health-short hidden"></span></span>
       <div class="header-right">
         <span class="tunnel">
           <span class="ico" data-icon="globe" title="Tunnel"></span>
@@ -766,7 +983,8 @@ input.invalid{border-color:var(--red) !important;}
             <span class="ico" data-icon="copy"></span>
           </button>
         </span>
-        <button id="logout-btn" class="btn btn-ghost" type="button">
+        <button id="theme-toggle" class="icon-btn round" type="button" title="Light / dark theme" aria-label="Toggle light or dark theme"><span class="ico" data-icon="sun"></span></button>
+        <button id="logout-btn" class="btn btn-ghost round" type="button">
           <span class="ico" data-icon="logout"></span><span data-i18n="btn_logout">Logout</span>
         </button>
       </div>
@@ -776,48 +994,40 @@ input.invalid{border-color:var(--red) !important;}
       <div class="stat-card">
         <span class="stat-ico"><span class="ico" data-icon="server"></span></span>
         <div><div class="stat-value" id="stat-total">0</div><div class="stat-label" data-i18n="stat_total">Total Bots</div></div>
+        <svg class="spark" data-spark="total" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"></svg>
       </div>
       <div class="stat-card online">
         <span class="stat-ico"><span class="ico" data-icon="wifi"></span></span>
         <div><div class="stat-value" id="stat-online">0</div><div class="stat-label" data-i18n="stat_online">Online</div></div>
+        <svg class="spark" data-spark="online" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"></svg>
       </div>
       <div class="stat-card voice">
         <span class="stat-ico"><span class="ico" data-icon="volume"></span></span>
         <div><div class="stat-value" id="stat-voice">0</div><div class="stat-label" data-i18n="stat_in_voice">In Voice</div></div>
+        <svg class="spark" data-spark="voice" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"></svg>
       </div>
       <div class="stat-card errors" id="stat-errors-card">
         <span class="stat-ico"><span class="ico" data-icon="alert"></span></span>
         <div><div class="stat-value" id="stat-errors">0</div><div class="stat-label" data-i18n="stat_errors">Errors</div></div>
+        <svg class="spark" data-spark="errors" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"></svg>
       </div>
     </section>
-
-    <nav class="tab-bar" role="tablist" aria-label="Dashboard sections">
-      <button type="button" class="tab-btn" id="tab-control" role="tab" aria-selected="true" aria-controls="panel-control" data-tab="control" tabindex="0">
-        <span class="ico" data-icon="bot"></span><span data-i18n="tab_control">Control</span>
-      </button>
-      <button type="button" class="tab-btn" id="tab-messages" role="tab" aria-selected="false" aria-controls="panel-messages" data-tab="messages" tabindex="-1">
-        <span class="ico" data-icon="message"></span><span data-i18n="tab_messages">Messages</span><span id="inbox-tab-badge" class="inbox-badge hidden">0</span>
-      </button>
-      <button type="button" class="tab-btn" id="tab-tokens" role="tab" aria-selected="false" aria-controls="panel-tokens" data-tab="tokens" tabindex="-1">
-        <span class="ico" data-icon="key"></span><span data-i18n="tab_tokens">Tokens</span>
-      </button>
-      <button type="button" class="tab-btn" id="tab-log" role="tab" aria-selected="false" aria-controls="panel-log" data-tab="log" tabindex="-1">
-        <span class="ico" data-icon="activity"></span><span data-i18n="tab_log">Log</span>
-      </button>
-      <button type="button" class="tab-btn" id="tab-hotkeys" role="tab" aria-selected="false" aria-controls="panel-hotkeys" data-tab="hotkeys" tabindex="-1">
-        <span class="ico" data-icon="keyboard"></span><span data-i18n="tab_hotkeys">Hotkeys</span>
-      </button>
-      <button type="button" class="tab-btn" id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings" data-tab="settings" tabindex="-1">
-        <span class="ico" data-icon="settings"></span><span data-i18n="tab_settings">Settings</span>
-      </button>
-    </nav>
 
     <div class="tab-panel" id="panel-control" role="tabpanel" aria-labelledby="tab-control" tabindex="0">
     <main class="main-grid">
       <section class="panel bots-panel">
-        <div class="panel-head">
-          <h2 data-i18n="bots_title">Bots</h2>
-          <span class="count" id="bots-count">0</span>
+        <div class="panel-head bots-head">
+          <h2><span data-i18n="bots_title">Bots</span> <span class="count" id="bots-count">0</span></h2>
+          <div class="bots-tools">
+            <label class="search-field"><span class="ico" data-icon="search"></span><input id="bots-search" type="search" placeholder="Search bots…" aria-label="Search bots" autocomplete="off" spellcheck="false"></label>
+            <select id="bots-filter" aria-label="Filter bots">
+              <option value="all">All</option>
+              <option value="voice">In voice</option>
+              <option value="ready">Online</option>
+              <option value="error">Errors</option>
+              <option value="offline">Connecting</option>
+            </select>
+          </div>
         </div>
         <div id="bots-grid" class="bots-grid"></div>
         <div id="bot-empty" class="empty">
@@ -1538,6 +1748,12 @@ input.invalid{border-color:var(--red) !important;}
     refresh: svg('<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>'),
     download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'),
     plus: svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+    grid: svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
+    clock: svg('<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>'),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'),
+    moon: svg('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
+    waves: svg('<path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/>'),
+    menu: svg('<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>'),
     power: svg('<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>')
   };
   var FLAGS = {
@@ -1577,7 +1793,7 @@ input.invalid{border-color:var(--red) !important;}
       inbox_no_bots: 'No ready bots.', inbox_load_older: 'Load older messages', inbox_empty_chat: 'No messages yet.',
       ph_inbox_input: 'Write a message… (Enter to send, Shift+Enter for a new line)', inbox_group: 'Group', inbox_you: 'You',
       inbox_new_dm: 'New DM for {bot} from {who}', inbox_attachment: 'attachment', inbox_sticker: 'sticker', inbox_embed: 'embed',
-      tab_control: 'Control', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings', tab_hotkeys: 'Hotkeys',
+      tab_control: 'Dashboard', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings', tab_hotkeys: 'Hotkeys',
       hotkeys_title: 'Hotkeys', hotkeys_subtitle: 'Work while this dashboard tab is focused. Saved in this browser.',
       hotkeys_hint: 'Click Change, then press the new key (with Ctrl / Alt / Shift / Cmd if you like). Esc cancels, Backspace removes the hotkey. Keys without Ctrl, Alt or Cmd are ignored while you type in a text box.',
       btn_hotkeys_reset: 'Reset to defaults', btn_hotkey_change: 'Change', btn_hotkey_cancel: 'Cancel', hotkey_none: 'Not set', hotkey_press: 'Press a key…',
@@ -1673,7 +1889,7 @@ input.invalid{border-color:var(--red) !important;}
       lbl_mic: 'Mic', lbl_deaf: 'Deaf', lbl_cam: 'Cam',
       title_toggle_mute: 'Toggle microphone', title_toggle_deaf: 'Toggle deafen', title_toggle_cam: 'Toggle camera',
       status_voice: 'VOICE', status_ready: 'READY', status_error: 'ERROR', status_connecting: 'CONNECTING', status_standby: 'STANDBY', status_out: 'OUT',
-      mode_idle: 'idle', mode_normal: 'normal', mode_auto_room: 'auto_room', mode_relay: 'relay',
+      mode_idle: 'Idle', mode_normal: 'Normal', mode_auto_room: 'Auto-Room', mode_relay: 'Relay',
       msg_enter_channel: 'Enter at least one channel ID.',
       err_enter_nickname: 'Enter a new nickname.',
       err_request_failed: 'Request failed. Please try again.',
@@ -2133,6 +2349,32 @@ input.invalid{border-color:var(--red) !important;}
     if (bot.token_valid === false || bot.valid === false) { return true; }
     return false;
   }
+  /* Sparklines: last samples of each stat card (one per state update, max one per 2 s). */
+  var SPARK_LEN = 40, sparkData = {}, sparkLast = {};
+  function pushSpark(name, value){
+    var now = Date.now(), list = sparkData[name] || (sparkData[name] = []);
+    if (list.length && now - (sparkLast[name] || 0) < 2000) { list[list.length - 1] = value; }
+    else { list.push(value); sparkLast[name] = now; }
+    if (list.length > SPARK_LEN) { list.shift(); }
+    drawSpark(name);
+  }
+  function drawSpark(name){
+    var el = document.querySelector('[data-spark="' + name + '"]');
+    var list = sparkData[name] || [];
+    if (!el || !list.length) { return; }
+    var pts = list.length === 1 ? [list[0], list[0]] : list;
+    var max = Math.max.apply(null, pts), min = Math.min.apply(null, pts);
+    var span = max - min || 1, W = 120, H = 40, step = W / (pts.length - 1);
+    var coords = pts.map(function(v, i){
+      var y = max === min ? H * 0.7 : H - 4 - ((v - min) / span) * (H - 10);
+      return [i * step, y];
+    });
+    var line = coords.map(function(c, i){ return (i ? 'L' : 'M') + c[0].toFixed(1) + ' ' + c[1].toFixed(1); }).join(' ');
+    var id = 'sg-' + name;
+    el.innerHTML = '<defs><linearGradient id="' + id + '" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".35"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>'
+      + '<path d="' + line + ' L' + W + ' ' + H + ' L0 ' + H + 'Z" fill="url(#' + id + ')"/>'
+      + '<path d="' + line + '" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>';
+  }
   function renderSummary(summary){
     lastSummary = summary;
     var allBots = summary.bots || [];
@@ -2146,6 +2388,10 @@ input.invalid{border-color:var(--red) !important;}
     statVoice.textContent = summary.bots_in_voice || 0;
     statErrors.textContent = errors;
     statErrorsCard.classList.toggle('has-errors', errors > 0);
+    pushSpark('total', summary.total_bots || 0);
+    pushSpark('online', summary.ready_bots || 0);
+    pushSpark('voice', summary.bots_in_voice || 0);
+    pushSpark('errors', errors);
 
     relayKickedCount.textContent = summary.relay_kicked || 0;
     var mode = summary.active_mode || 'idle';
@@ -2251,43 +2497,61 @@ input.invalid{border-color:var(--red) !important;}
     var error = bot.error
       ? '<div class="bot-error" title="' + esc(bot.error) + '">' + esc(bot.error) + '</div>'
       : '';
-    return '<article class="bot-card" data-bot-id="' + esc(bot.id || bot.token_masked) + '">'
-      + '<div class="bot-top">' + avatar
-      + '<div class="bot-id"><div class="bot-name">' + esc(name) + '</div>'
-      + '<div class="bot-token">' + esc(bot.token_masked) + '</div></div>'
-      + '<span class="badge ' + st.cls + '"><span class="dot"><svg viewBox="0 0 10 10" width="8" height="8"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span>' + esc(st.label) + '</span>'
-      + '</div>'
+    var presence = bot.error || bot.relay_role === 'out' ? 'error' : (bot.is_in_voice ? 'voice' : (bot.ready ? 'ready' : ''));
+    return '<article class="bot-card' + (bot.is_in_voice ? ' in-voice' : '') + '" data-bot-id="' + esc(bot.id || bot.token_masked) + '">'
+      + '<div class="bot-main"><span class="avatar-wrap">' + avatar + '<span class="presence ' + presence + '"></span></span>'
+      + '<div class="bot-info"><div class="bot-title"><span class="bot-name">' + esc(name) + '</span>'
+      + '<span class="badge ' + st.cls + '"><span class="dot"><svg viewBox="0 0 10 10" width="8" height="8"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg></span>' + esc(st.label) + '</span></div>'
+      + '<div class="bot-token">' + esc(bot.token_masked) + '</div>'
       + '<div class="bot-details">'
       + '<span title="Ping">' + icon('activity') + esc(ping) + '</span>'
       + '<span>' + icon('hash') + esc(bot.channel_name || '—') + '</span>'
       + '<span>' + icon('server') + esc(bot.guild_name || '—') + '</span>'
       + (bot.is_playing ? '<span class="playing">' + icon('volume') + esc(t('lbl_playing')) + '</span>' : '')
-      + '</div>'
-      + error
-      + '<div class="bot-controls">'
+      + '</div></div></div>'
+      + '<div class="bot-actions">'
       + toggleButton(bot, 'mute', !!bot.is_mute, bot.is_mute ? 'mic' : 'micOff', 'lbl_mic')
       + toggleButton(bot, 'deaf', !!bot.is_deaf, bot.is_deaf ? 'deaf' : 'deafOff', 'lbl_deaf')
       + toggleButton(bot, 'video', !!bot.is_video, bot.is_video ? 'cam' : 'camOff', 'lbl_cam')
       + toggleButton(bot, 'stream', !!bot.is_streaming, bot.is_streaming ? 'screen' : 'screenOff', 'lbl_stream')
-      + '</div>'
-      + '<div class="bot-controls">'
+      + '<span class="sep"></span>'
       + actionButton(bot, 'move', 'move', 'btn_move')
       + actionButton(bot, 'chat', 'message', 'btn_chat')
       + (bot.is_playing
           ? actionButton(bot, 'audiostop', 'stop', 'btn_stop_audio')
           : actionButton(bot, 'audio', 'volume', 'btn_audio_bot'))
-      + '</div></article>';
+      + '</div>' + error + '</article>';
+  }
+  var botsSearch = $('bots-search'), botsFilter = $('bots-filter'), lastBots = [];
+  function botMatches(bot, query, filter){
+    if (filter === 'voice' && !bot.is_in_voice) { return false; }
+    if (filter === 'ready' && !bot.ready) { return false; }
+    if (filter === 'error' && !bot.error) { return false; }
+    if (filter === 'offline' && bot.ready) { return false; }
+    if (!query) { return true; }
+    var user = bot.user || {};
+    var hay = [user.display_name, user.username, bot.token_masked, bot.channel_name, bot.guild_name].join(' ').toLowerCase();
+    return hay.indexOf(query) !== -1;
   }
   function renderBots(bots){
+    lastBots = bots;
     botsCount.textContent = bots.length;
-    if (!bots.length) {
+    var query = (botsSearch.value || '').trim().toLowerCase(), filter = botsFilter.value || 'all';
+    var shown = bots.filter(function(bot){ return botMatches(bot, query, filter); });
+    if (!shown.length) {
       botsGrid.innerHTML = '';
       botEmpty.classList.remove('hidden');
       return;
     }
     botEmpty.classList.add('hidden');
-    botsGrid.innerHTML = bots.map(botCard).join('');
+    var html = shown.map(botCard).join('');
+    if (botsGrid.getAttribute('data-html') !== html) {
+      botsGrid.innerHTML = html;
+      botsGrid.setAttribute('data-html', html);
+    }
   }
+  botsSearch.addEventListener('input', function(){ renderBots(lastBots); });
+  botsFilter.addEventListener('change', function(){ renderBots(lastBots); });
   function renderTunnel(status){
     var url = status.public_url || '';
     tunnelLabel.textContent = url || '—';
@@ -2453,7 +2717,7 @@ input.invalid{border-color:var(--red) !important;}
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'kwishtt-logs-' + stamp + '.txt';
+    a.download = 'chorus-logs-' + stamp + '.txt';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -3816,14 +4080,14 @@ input.invalid{border-color:var(--red) !important;}
   var tabList = document.querySelector('.tab-bar');
   if (tabList) {
     tabList.addEventListener('keydown', function(event){
-      var keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+      var keys = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
       if (keys.indexOf(event.key) === -1) { return; }
       var focusedName = document.activeElement && document.activeElement.getAttribute('data-tab');
       var current = TAB_NAMES.indexOf(focusedName);
       if (current === -1) { return; }
       var next = current;
-      if (event.key === 'ArrowRight') { next = (current + 1) % TAB_NAMES.length; }
-      else if (event.key === 'ArrowLeft') { next = (current - 1 + TAB_NAMES.length) % TAB_NAMES.length; }
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { next = (current + 1) % TAB_NAMES.length; }
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { next = (current - 1 + TAB_NAMES.length) % TAB_NAMES.length; }
       else if (event.key === 'Home') { next = 0; }
       else if (event.key === 'End') { next = TAB_NAMES.length - 1; }
       event.preventDefault();
@@ -4757,8 +5021,44 @@ input.invalid{border-color:var(--red) !important;}
       });
     });
   });
+  /* ---------- Shell: sidebar tools, mobile nav, theme ---------- */
+  var appEl = $('dashboard'), sysCard = document.querySelector('.sys-card');
+  var sysCardUptime = $('sys-card-uptime'), sysCardState = $('sys-card-state');
+  function closeNav(){ appEl.classList.remove('nav-open'); $('nav-toggle').setAttribute('aria-expanded', 'false'); }
+  $('nav-toggle').addEventListener('click', function(){
+    var open = !appEl.classList.contains('nav-open');
+    appEl.classList.toggle('nav-open', open);
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  $('nav-scrim').addEventListener('click', closeNav);
+  tabButtons.forEach(function(btn){ btn.addEventListener('click', closeNav); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-goto-tool]'), function(btn){
+    btn.addEventListener('click', function(){
+      activateTab('control');
+      activateTool(btn.getAttribute('data-goto-tool'));
+      closeNav();
+      var dock = document.querySelector('.side-col');
+      if (dock && window.innerWidth <= 1180) { dock.scrollIntoView({behavior: 'smooth', block: 'start'}); }
+    });
+  });
+  var THEME_KEY = 'chorus_theme', themeBtn = $('theme-toggle');
+  function applyTheme(theme){
+    if (theme === 'light') { document.documentElement.setAttribute('data-theme', 'light'); }
+    else { document.documentElement.removeAttribute('data-theme'); }
+    themeBtn.innerHTML = icon(theme === 'light' ? 'moon' : 'sun');
+  }
+  try { applyTheme(localStorage.getItem(THEME_KEY) || 'dark'); } catch (e) { applyTheme('dark'); }
+  themeBtn.addEventListener('click', function(){
+    var next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+  });
   setInterval(function(){
     statUptime.textContent = fmtUptime(baseUptime + (Date.now() - baseUptimeStamp) / 1000);
+    sysCardUptime.textContent = statUptime.textContent;
+    var online = !!(ws && ws.readyState === WebSocket.OPEN);
+    sysCard.classList.toggle('offline', !online);
+    sysCardState.textContent = online ? 'System online' : 'Reconnecting…';
   }, 1000);
   setInterval(function(){ if (token) { refreshStatus(); } }, 30000);
 
