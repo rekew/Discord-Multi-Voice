@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     """Create the FastAPI app with middleware and all routes."""
-    app = FastAPI(title="kwishtt", lifespan=lifespan)
+    app = FastAPI(title="Chorus", lifespan=lifespan)
     app.middleware("http")(auth_middleware)
     app.include_router(api_router)
     app.add_api_websocket_route("/ws", websocket_endpoint)

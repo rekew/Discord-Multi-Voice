@@ -1,6 +1,8 @@
 <div align="center">
 
-<h1>Discord Multi-Token Voice 24/7 &amp; Web Dashboard</h1>
+<h1>Chorus</h1>
+
+<h3>Discord Multi-Token Voice 24/7 &amp; Web Dashboard</h3>
 
 **Run dozens — or hundreds — of Discord accounts in voice channels, 24/7, from a modern real-time web dashboard or an interactive terminal CLI.**
 
@@ -25,7 +27,7 @@
 
 <br><br>
 
-<img src="docs/fig.png" alt="Discord Multi-Token Voice Web Dashboard" width="100%">
+<img src="docs/screenshots/dashboard-dark.png" alt="Chorus web dashboard (dark theme)" width="100%">
 
 </div>
 
@@ -42,7 +44,7 @@
 
 | Interface | Entry point | Description |
 | :--- | :--- | :--- |
-| **Web Dashboard** | `dashboard.py` (`core/web.py`, `core/api.py`) | Dark-themed single-page app served by FastAPI with a real-time WebSocket channel, an English UI, per-bot controls, live logs, token manager, and an optional secure Cloudflare public URL. |
+| **Web Dashboard** | `dashboard.py` (`core/web.py`, `core/api.py`) | Single-page app (dark and light themes) served by FastAPI with a real-time WebSocket channel, an English UI, per-bot controls, live logs, token manager, and an optional secure Cloudflare public URL. |
 | **Terminal CLI** | `self-bot.py` | The original interactive console: mode selection, login pacing, and a control menu for bulk mic / camera / deafen / reaction / rename actions. |
 
 Both interfaces share the same engine (`core/engine.py`), the same configuration (`config.py` + `.env`), and the same `tokens.txt` file, so you can switch between them at any time.
@@ -97,9 +99,20 @@ Both interfaces share the same engine (`core/engine.py`), the same configuration
 
 ## Web Dashboard
 
-<p align="center">
-  <img src="docs/fig.png" alt="Discord Multi-Token Voice Web Dashboard" width="100%">
-</p>
+<table>
+  <tr>
+    <td width="68%"><img src="docs/screenshots/dashboard-light.png" alt="Chorus dashboard, light theme, Playback tool" width="100%"></td>
+    <td width="32%"><img src="docs/screenshots/dashboard-mobile.png" alt="Chorus dashboard on a phone" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Light theme · Playback / Listen in tool</sub></td>
+    <td align="center"><sub>Phone layout</sub></td>
+  </tr>
+</table>
+
+The dashboard has a sidebar for sections (Dashboard, Messages, Tokens, Log, Hotkeys, Settings) and quick jumps to tools (Session, Voice, Music, Soundboard, Voice AI), live sparklines on the stat cards, bot search and status filter, and a light/dark theme toggle (remembered per browser). On phones the sidebar folds into a menu button.
+
+<sub>Screenshots use demo data, not real accounts.</sub>
 
 ```
 GET /            →   Single-page dashboard (inline HTML/CSS/JS)
@@ -201,7 +214,7 @@ One image works everywhere, and an update is one command. You only need [Docker 
 
 ```bash
 # 1. Clone
-git clone https://github.com/kwishtt/Discord-Multi-Voice.git
+git clone https://github.com/rekew/Discord-Multi-Voice.git
 cd Discord-Multi-Voice
 
 # 2. Create the virtual environment
@@ -571,8 +584,9 @@ Under consideration:
 
 No `LICENSE` file is currently included in this repository. Unless a license is added, all rights are reserved by the author — contact the maintainer before redistributing or reusing this code.
 
-- **Author / maintainer:** [kwishtt](https://github.com/kwishtt)
-- **Repository:** [github.com/kwishtt/Discord-Multi-Voice](https://github.com/kwishtt/Discord-Multi-Voice/tree/main)
+- **Maintainer:** [rekew](https://github.com/rekew)
+- **Original author:** [kwishtt](https://github.com/kwishtt) — Chorus continues their Discord-Multi-Voice project
+- **Repository:** [github.com/rekew/Discord-Multi-Voice](https://github.com/rekew/Discord-Multi-Voice/tree/main)
 - **Built with:** [discord.py-self](https://github.com/dolfies/discord.py-self), [FastAPI](https://fastapi.tiangolo.com/), [Uvicorn](https://www.uvicorn.org/), [PyJWT](https://pyjwt.readthedocs.io/), [python-dotenv](https://github.com/theskumar/python-dotenv), [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
 
 <div align="center">
