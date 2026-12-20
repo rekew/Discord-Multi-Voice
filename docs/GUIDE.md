@@ -342,4 +342,4 @@ journalctl -u discord-voice -f
 
 ### 3. Configure it in the web UI
 
-Open the dashboard (the LAN link, or the tunnel link printed in the log by `journalctl -u discord-voice -f`), log in, then open Settings to set the Owner ID, Discord webhook and the notification / token-filter options. New tunnel links are sent to the webhook and as a DM to the owner according to those options.
+Open the dashboard through the LAN link printed in the log (`journalctl -u discord-voice -f`), log in, then open Settings to set the token-filter and auto-start options.

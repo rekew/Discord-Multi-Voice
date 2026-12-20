@@ -18,8 +18,6 @@ from core.api import router as api_router
 from core.auth import auth_middleware
 from core.engine import bot_manager, raise_open_file_limit
 from core.logger import app_logger, log_handler
-from core.notify import notify_new_url
-from core.tunnel import tunnel_manager
 from core.web import dashboard_route, listen_endpoint, watch_endpoint, websocket_endpoint
 
 BANNER = """
@@ -49,14 +47,13 @@ _shutdown_done = False
 
 
 async def shutdown() -> None:
-    """Stop the bots and the tunnel; run cleanup only once."""
+    """Stop the bots; run cleanup only once."""
     global _shutdown_done
     if _shutdown_done:
         return
     _shutdown_done = True
 
     await bot_manager.stop_all()
-    await tunnel_manager.stop()
     print("System stopped.")
     sys.stdout.flush()
 
@@ -132,7 +129,7 @@ def _schedule_auto_start() -> None:
         )
 
 
-def print_banner(lan_ip: str, tunnel_url: str | None) -> None:
+def print_banner(lan_ip: str) -> None:
     """Print the banner and access links to the terminal."""
     os.system("cls" if os.name == "nt" else "clear")
     print(BANNER)
@@ -140,10 +137,6 @@ def print_banner(lan_ip: str, tunnel_url: str | None) -> None:
     print(" Dashboard is running!")
     print()
     print(f" LAN access   : http://{lan_ip}:{config.port}")
-    if tunnel_url:
-        print(f" Remote access: {tunnel_url}")
-    else:
-        print(" Cloudflare Tunnel unavailable")
     print()
     print(" Press Ctrl+C to stop the system.")
     # Make sure the banner shows even when stdout is redirected
@@ -151,7 +144,7 @@ def print_banner(lan_ip: str, tunnel_url: str | None) -> None:
 
 
 async def main() -> None:
-    """Start the dashboard: config, tunnel, web server, and cleanup on exit."""
+    """Start the dashboard: config, web server, and cleanup on exit."""
     raise_open_file_limit()
     first_run_setup()
     config.reload()
@@ -167,29 +160,17 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     log_handler.set_loop(loop)
 
-    # Wire up the new-tunnel-link notification (webhook) before the tunnel starts
-    tunnel_manager.add_url_callback(notify_new_url)
-    tunnel_manager.binary_path = config.cloudflared_path
-
     app = create_app()
     lan_ip = get_local_ip()
 
     try:
-        tunnel_url: str | None = None
-        if config.enable_tunnel:
-            tunnel_url = await tunnel_manager.start(config.port)
-            if tunnel_url is None:
-                app_logger.warning("Could not start the Cloudflare Tunnel.")
-        else:
-            app_logger.info("Cloudflare Tunnel is disabled in the config.")
-
-        # Once the tunnel is ready: auto-start the bots if enabled in the config
+        # Auto-start the bots if enabled in the config
         _schedule_auto_start()
 
-        print_banner(lan_ip, tunnel_url)
+        print_banner(lan_ip)
 
         # uvicorn.run() creates a new event loop, which we can't use inside async main;
-        # use Server.serve() to run on the same loop as bot_manager/tunnel.
+        # use Server.serve() to run on the same loop as bot_manager.
         server = uvicorn.Server(
             uvicorn.Config(
                 app,

@@ -90,9 +90,6 @@ class AppConfig:
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 72
     tokens_file: str = "tokens.txt"
-    enable_tunnel: bool = True
-    cloudflared_path: str = "/usr/local/bin/cloudflared"
-    webhook_url: str = ""
     auto_filter_tokens: bool = True
     auto_start_bots: bool = False
 
@@ -111,11 +108,6 @@ class AppConfig:
         self.jwt_algorithm = os.getenv("JWT_ALGORITHM", "HS256")
         self.jwt_expire_hours = _env_int("JWT_EXPIRE_HOURS", 72)
         self.tokens_file = os.getenv("TOKENS_FILE", "tokens.txt")
-        self.enable_tunnel = _env_bool("ENABLE_TUNNEL", True)
-        self.cloudflared_path = os.getenv(
-            "CLOUDFLARED_PATH", "/usr/local/bin/cloudflared"
-        )
-        self.webhook_url = (os.getenv("WEBHOOK_URL", "") or "").strip()
         self.auto_filter_tokens = _env_bool("AUTO_FILTER_TOKENS", True)
         self.auto_start_bots = _env_bool("AUTO_START_BOTS", False)
 

@@ -13,7 +13,6 @@ from fastapi.responses import HTMLResponse
 from core.auth import verify_token
 from core.engine import bot_manager
 from core.logger import app_logger, log_handler
-from core.tunnel import tunnel_manager
 
 router: APIRouter = APIRouter()
 
@@ -76,9 +75,6 @@ async def _stream_events(websocket: WebSocket) -> None:
         )
         await websocket.send_json(
             {"type": "logs_history", "data": log_handler.get_recent_logs()}
-        )
-        await websocket.send_json(
-            {"type": "tunnel_status", "data": tunnel_manager.get_status()}
         )
 
         while True:
@@ -303,9 +299,6 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .logo-mark{width:30px;height:30px;border-radius:9px;background:var(--accent-soft);border:1px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;}
 .logo-mark .ico{width:17px;height:17px;}
 .header-right{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
-.tunnel{display:flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:3px 4px 3px 12px;max-width:100%;}
-.tunnel-url{color:var(--accent);font-family:var(--mono);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;}
-.tunnel-url:hover{text-decoration:underline;}
 
 /* ---------- Tabs ---------- */
 .tab-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;min-height:38px;padding:8px 18px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s;}
@@ -467,10 +460,6 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .field-label{display:block;color:var(--text-muted);font-size:12px;font-weight:600;margin-bottom:5px;}
 .hint{display:block;color:var(--text-faint);font-size:11.5px;font-weight:400;line-height:1.45;}
 .panel>.hint{margin:-4px 0 12px;}
-.webhook-row{display:flex;gap:8px;align-items:stretch;}
-.webhook-row input{flex:1;min-width:0;}
-.webhook-row .btn{flex:0 0 auto;}
-.webhook-status{margin-top:2px;}
 .switch-row{flex-direction:row;align-items:flex-start;gap:12px;padding:10px 0;cursor:pointer;position:relative;}
 .settings-group .switch-row:not(:last-child){border-bottom:1px solid var(--border);}
 .switch-input{position:absolute;opacity:0;width:40px;height:22px;margin:0;cursor:pointer;}
@@ -653,7 +642,6 @@ input.invalid{border-color:var(--red) !important;}
 @media (max-width:860px){
   .container{padding:10px;gap:12px;}
   .header-right{margin-left:0;width:100%;}
-  .tunnel-url{max-width:150px;}
   .stats-grid{grid-template-columns:repeat(2,1fr);}
   .bots-grid{grid-template-columns:1fr;}
   .toggle-btn{min-height:44px;}
@@ -720,7 +708,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .chip-dot.accent{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
 .chip-dot.green{background:var(--green);box-shadow:0 0 0 3px rgba(34,197,94,.15);}
 .topbar .header-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
-.topbar .tunnel{height:40px;background:var(--surface);}
 .icon-btn.round{width:40px;height:40px;border-radius:50%;background:var(--surface);border:1px solid var(--border);}
 .btn.round{border-radius:999px;height:40px;min-height:40px;background:var(--surface);border:1px solid var(--border);color:var(--text);}
 
@@ -805,7 +792,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 }
 @media (max-width:860px){
   .topbar .header-right{margin-left:0;width:100%;}
-  .topbar .tunnel{flex:1;min-width:0;}
   .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
   .stat-card{padding:14px;gap:10px;min-height:84px;}
   .stat-ico{width:40px;height:40px;border-radius:12px;}
@@ -951,17 +937,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       <span class="chip"><span class="ico" data-icon="clock"></span><span data-i18n="stats_uptime">Uptime</span>: <b id="stat-uptime">00:00:00</b></span>
       <span class="chip"><span class="chip-dot green"></span><span data-i18n="stats_tokens">Tokens</span>: <b id="stat-tokens">0</b><span id="tokens-health-short" class="health-short hidden"></span></span>
       <div class="header-right">
-        <span class="tunnel">
-          <span class="ico" data-icon="globe" title="Tunnel"></span>
-          <a id="tunnel-url" class="tunnel-url" href="#" target="_blank" rel="noopener">-</a>
-          <button id="restart-tunnel" class="icon-btn" type="button" data-i18n-title="title_restart_tunnel" aria-label="Restart tunnel">
-            <span class="spinner hidden" id="tunnel-restart-spinner"></span>
-            <span class="ico" id="tunnel-restart-icon" data-icon="refresh"></span>
-          </button>
-          <button id="copy-tunnel" class="icon-btn" type="button" disabled data-i18n-title="title_copy_tunnel" aria-label="Copy tunnel URL">
-            <span class="ico" data-icon="copy"></span>
-          </button>
-        </span>
         <button id="theme-toggle" class="icon-btn round" type="button" title="Light / dark theme" aria-label="Toggle light or dark theme"><span class="ico" data-icon="sun"></span></button>
         <button id="logout-btn" class="btn btn-ghost round" type="button">
           <span class="ico" data-icon="logout"></span><span data-i18n="btn_logout">Logout</span>
@@ -1581,38 +1556,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
         <div class="panel-head">
           <div>
             <h2 data-i18n="settings_title">Settings</h2>
-            <div class="panel-sub" data-i18n="settings_subtitle">Webhook and notifications</div>
+            <div class="panel-sub" data-i18n="settings_subtitle">Tokens and startup</div>
           </div>
           <span class="logo-mark"><span class="ico" data-icon="settings"></span></span>
         </div>
         <div class="settings-group">
-          <div class="settings-group-title" data-i18n="settings_group_webhook">Webhook</div>
-          <div class="settings-field">
-            <span class="field-label" data-i18n="settings_webhook">Discord Webhook URL</span>
-            <span class="webhook-row">
-              <input id="settings-webhook" type="password" autocomplete="off" aria-label="Discord Webhook URL" data-i18n-ph="ph_webhook" placeholder="https://discord.com/api/webhooks/...">
-              <button id="settings-webhook-clear" class="btn btn-sm hidden" type="button" data-i18n="btn_clear_webhook">Clear webhook</button>
-            </span>
-            <span class="hint" data-i18n="settings_webhook_hint">Leave the masked value untouched to keep the saved webhook. Delete the content and save to clear it.</span>
-            <span class="webhook-status"><span id="settings-webhook-status" class="badge badge-connecting">—</span></span>
-          </div>
-        </div>
-        <div class="settings-group">
-          <div class="settings-group-title" data-i18n="settings_group_notify">Notifications &amp; automation</div>
+          <div class="settings-group-title" data-i18n="settings_group_notify">Automation</div>
           <label class="switch-row">
             <input id="settings-auto-filter" class="switch-input" type="checkbox">
             <span class="switch-track"></span>
             <span class="switch-text">
               <span class="switch-label" data-i18n="settings_auto_filter">Auto-filter bad tokens on START</span>
               <span class="switch-hint" data-i18n="settings_auto_filter_hint">Remove invalid or expired tokens before starting the bots.</span>
-            </span>
-          </label>
-          <label class="switch-row">
-            <input id="settings-enable-tunnel" class="switch-input" type="checkbox">
-            <span class="switch-track"></span>
-            <span class="switch-text">
-              <span class="switch-label" data-i18n="settings_enable_tunnel">Enable tunnel</span>
-              <span class="switch-hint" data-i18n="settings_enable_tunnel_hint">Start the Cloudflare tunnel and expose the public dashboard URL.</span>
             </span>
           </label>
           <label class="switch-row">
@@ -1647,7 +1602,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
             </button>
           </div>
           <div class="danger-sub">
-            <span class="hint" data-i18n="settings_restart_hint" style="margin-bottom:10px">Restarting the dashboard briefly disconnects bots and the tunnel. This page reconnects automatically.</span>
+            <span class="hint" data-i18n="settings_restart_hint" style="margin-bottom:10px">Restarting the dashboard briefly disconnects the bots. This page reconnects automatically.</span>
             <div class="danger-actions" style="margin-top:0">
               <button id="restart-dashboard" class="btn btn-danger" type="button">
                 <span class="ico" data-icon="power"></span>
@@ -1701,14 +1656,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     deafOff: svg('<line x1="2" y1="2" x2="22" y2="22"/><path d="M3 14v-3a9 9 0 0 1 13.6-7.6"/><path d="M21 11v0"/><path d="M21 14v3a2 2 0 0 1-1.2 1.8"/><path d="M3 14v3a2 2 0 0 0 2 2h1v-7H5a2 2 0 0 0-2 2Z"/>'),
     cam: svg('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>'),
     camOff: svg('<line x1="2" y1="2" x2="22" y2="22"/><path d="M9.5 4h5L17 7h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7"/><path d="M4 7h-.5A1.5 1.5 0 0 0 2 8.5V18a2 2 0 0 0 2 2h11"/><circle cx="12" cy="13" r="3"/>'),
-    copy: svg('<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
     logout: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>'),
     trash: svg('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
     chevron: svg('<path d="m6 9 6 6 6-6"/>'),
     user: svg('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
     activity: svg('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'),
     hash: svg('<line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/>'),
-    globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
     eye: svg('<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>'),
     eyeOff: svg('<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/>'),
     save: svg('<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>'),
@@ -1758,7 +1711,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       err_connect: 'Cannot connect to the server.',
       err_session_expired: 'Session expired, please log in again.',
       stats_mode: 'Mode', stats_uptime: 'Uptime', stats_tokens: 'Tokens',
-      title_copy_tunnel: 'Copy tunnel URL', btn_copy: 'Copy', title_logout: 'Logout', btn_logout: 'Logout',
+      title_logout: 'Logout', btn_logout: 'Logout',
       stat_total: 'Total Bots', stat_online: 'Online', stat_in_voice: 'In Voice', stat_errors: 'Errors',
       bots_title: 'Bots', tool_session: 'Session', tool_rename: 'Rename', tool_chat: 'Chat', tool_sound: 'Playback', tool_music: 'Music', tool_soundboard: 'Soundboard', tool_ai: 'Voice AI', rename_title: 'Rename bots', no_bots: 'No bots yet',
       tab_messages: 'Messages', inbox_bots: 'Bots', inbox_conversations: 'Conversations', ph_inbox_search: 'Search conversations',
@@ -1835,7 +1788,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       lbl_tts_lang: 'Language', opt_lang_auto: 'Auto-detect',
       btn_tts_mic: 'Talk', btn_tts_mic_stop: 'Send', hint_tts_mic: 'Click to talk, click again to send — or hold while talking',
       lbl_tts_mic_auto: 'Play right after talking', hint_tts_mic_auto: 'Off = put the words in the box so you can check them first',
-      err_mic_insecure: 'The browser only allows the microphone on https:// or localhost. Open the dashboard through localhost or the tunnel link.',
+      err_mic_insecure: 'The browser only allows the microphone on https:// or localhost. Open the dashboard through localhost or over https.',
       err_mic_denied: 'Microphone access was blocked. Allow it in the browser and try again.', err_mic_nothing: 'Didn’t catch any words — try again.',
       msg_mic_heard: 'Heard: ',
       btn_speak: 'Speak', lbl_audio_file: 'Audio file (mp3, wav, ogg, m4a...)',
@@ -1880,7 +1833,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       err_enter_message: 'Enter a message.',
       err_enter_channel_id: 'Enter a text channel ID.',
       msg_not_logged_in: 'Not logged in',
-      msg_copied: 'Tunnel URL copied.', msg_copy_failed: 'Could not copy the URL.',
       msg_tokens_saved: 'Saved {n} tokens.', msg_logs_cleared: 'Logs cleared.',
       msg_saved: 'Saved successfully.',
       confirm_title: 'Confirm action',
@@ -1898,15 +1850,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       btn_confirm: 'Confirm', btn_cancel: 'Cancel',
       title_clear_logs: 'Clear logs',
       settings_title: 'Settings',
-      settings_subtitle: 'Webhook and notifications',
-      settings_group_webhook: 'Webhook',
-      settings_webhook: 'Discord Webhook URL',
-      settings_webhook_hint: 'Leave the masked value untouched to keep the saved webhook. Delete the content and save to clear it.',
-      settings_webhook_saved: 'Webhook saved',
-      settings_webhook_none: 'No webhook saved',
-      btn_clear_webhook: 'Clear webhook',
-      ph_webhook: 'https://discord.com/api/webhooks/...',
-      settings_group_notify: 'Notifications & automation',
+      settings_subtitle: 'Tokens and startup',
+      settings_group_notify: 'Automation',
       settings_auto_filter: 'Auto-filter bad tokens on START',
       settings_auto_filter_hint: 'Remove invalid or expired tokens before starting the bots.',
       btn_save_settings: 'Save Settings',
@@ -1924,14 +1869,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       invalid_tokens_hint: 'Invalid tokens are kept in dead_tokens.txt for review. Locked tokens stay in the token list but are excluded from launch.',
       token_empty: 'No tokens yet.',
       token_edit_hint: 'Full tokens — one per line',
-      settings_enable_tunnel: 'Enable tunnel',
-      settings_enable_tunnel_hint: 'Start the Cloudflare tunnel and expose the public dashboard URL.',
       settings_auto_start: 'Auto-start bots on boot',
       settings_auto_start_hint: 'Start the bots automatically when the server starts, using the saved settings.',
-      title_restart_tunnel: 'Restart tunnel',
-      btn_restart_tunnel: 'Restart tunnel',
-      msg_tunnel_restarted: 'Tunnel restarted. The new link will be sent via webhook/DM.',
-      err_tunnel_restart_failed: 'Could not restart the tunnel. Please try again.',
       settings_group_danger: 'Danger zone',
       lbl_current_password: 'Current password',
       lbl_new_password: 'New password',
@@ -1943,9 +1882,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       err_password_change_failed: 'Could not change the password. Please try again.',
       err_enter_current_password: 'Enter the current password.',
       err_enter_new_password: 'Enter a new password.',
-      settings_restart_hint: 'Restarting the dashboard briefly disconnects bots and the tunnel. This page reconnects automatically.',
+      settings_restart_hint: 'Restarting the dashboard briefly disconnects the bots. This page reconnects automatically.',
       btn_restart_dashboard: 'Restart dashboard',
-      confirm_restart_msg: 'Restart the dashboard server? Bots and the tunnel will disconnect briefly, and this page will reconnect automatically.',
+      confirm_restart_msg: 'Restart the dashboard server? Bots will disconnect briefly, and this page will reconnect automatically.',
       msg_server_restarting: 'Server is restarting…',
       msg_restart_started: 'Dashboard restart requested. Reconnecting…',
       err_restart_failed: 'Could not restart the dashboard. Please try again.',
@@ -1990,7 +1929,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   var statTotal = $('stat-total'), statOnline = $('stat-online'), statVoice = $('stat-voice');
   var statErrors = $('stat-errors'), statErrorsCard = $('stat-errors-card');
   var statMode = $('stat-mode'), statUptime = $('stat-uptime'), statTokens = $('stat-tokens');
-  var tunnelLabel = $('tunnel-url'), copyBtn = $('copy-tunnel'), logoutBtn = $('logout-btn');
+  var logoutBtn = $('logout-btn');
   var modeSelect = $('mode-select'), channelIdsInput = $('channel-ids'), delayInput = $('delay-input');
   var leaderWrap = $('leader-wrap'), leaderCountInput = $('leader-count');
   var relayWrap = $('relay-wrap'), relayResetBtn = $('relay-reset-btn'), relayKickedCount = $('relay-kicked-count');
@@ -2020,16 +1959,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   var deadGroup = $('dead-group'), deadHead = $('dead-head'), deadBody = $('dead-body');
   var deadTitle = $('dead-title'), deadRowsEl = $('dead-rows');
   var filterTokensBtn = $('filter-tokens'), filterSpinner = $('filter-spinner'), filterLabel = $('filter-label');
-  var settingsWebhookInput = $('settings-webhook');
-  var webhookClearBtn = $('settings-webhook-clear'), webhookStatusEl = $('settings-webhook-status');
   var autoFilterToggle = $('settings-auto-filter');
   var saveSettingsBtn = $('save-settings'), settingsSpinner = $('settings-spinner');
-  var enableTunnelToggle = $('settings-enable-tunnel'), autoStartToggle = $('settings-auto-start');
+  var autoStartToggle = $('settings-auto-start');
   var currentPwInput = $('settings-current-password'), newPwInput = $('settings-new-password');
   var changePwBtn = $('change-password'), pwSpinner = $('password-spinner');
   var restartDashboardBtn = $('restart-dashboard'), restartBanner = $('restart-banner');
-  var restartTunnelBtn = $('restart-tunnel'), tunnelRestartSpinner = $('tunnel-restart-spinner');
-  var tunnelRestartIcon = $('tunnel-restart-icon');
   var downloadLogsBtn = $('download-logs');
   var quickAddTextarea = $('token-quickadd'), addQuickBtn = $('add-quick-tokens');
   var sysUptimeVal = $('sys-uptime-val'), sysLoadVal = $('sys-load-val'), sysRamVal = $('sys-ram-val');
@@ -2064,7 +1999,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   var LOCKED_TOKENS_KEY = 'mgl_locked_tokens';
   var deadTokens = loadDeadTokens();
   var lockedTokens = loadLockedTokens();
-  var settingsMasked = '', webhookSet = false;
   var lastSystemStatus = null;
   var restarting = false, restartBannerTimer = null;
 
@@ -2140,7 +2074,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     if (lastHealth) { renderTokensHealth(lastHealth); }
     renderTokenRows();
     renderNonValidGroup();
-    renderWebhookStatus();
     if (hotkeysReady) { renderHotkeys(); }
     if (typeof audioItems !== 'undefined' && audioItems) { renderAudioFiles(); }
   }
@@ -2284,7 +2217,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     }
     else if (msg.type === 'logs_history') { renderLogs(msg.data || []); }
     else if (msg.type === 'log') { appendLog(msg.data || {}); }
-    else if (msg.type === 'tunnel_status') { renderTunnel(msg.data || {}); }
     else if (msg.type === 'dm_message') { inboxOnEvent(msg.data || {}); }
     else if (msg.type === 'error' && msg.message === 'Unauthorized') {
       authFailed = true;
@@ -2525,18 +2457,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   }
   botsSearch.addEventListener('input', function(){ renderBots(lastBots); });
   botsFilter.addEventListener('change', function(){ renderBots(lastBots); });
-  function renderTunnel(status){
-    var url = status.public_url || '';
-    tunnelLabel.textContent = url || '—';
-    tunnelLabel.href = url || '#';
-    copyBtn.disabled = !url;
-    copyBtn.setAttribute('data-url', url);
-  }
   function refreshStatus(){
     if (!token) { return; }
     api('/api/status', 'GET').then(function(data){
       if (data) {
-        renderTunnel(data);
         if (data.tokens_health) { renderTokensHealth(data.tokens_health); }
       }
     });
@@ -2696,44 +2620,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     document.body.removeChild(a);
     setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
     toast(t('msg_logs_downloaded'), 'success');
-  });
-  copyBtn.addEventListener('click', function(){
-    var url = copyBtn.getAttribute('data-url') || '';
-    if (!url) { return; }
-    function done(){ toast(t('msg_copied'), 'success'); }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(done).catch(function(){ fallbackCopy(url, done); });
-    } else {
-      fallbackCopy(url, done);
-    }
-  });
-  function fallbackCopy(text, done){
-    var area = document.createElement('textarea');
-    area.value = text;
-    document.body.appendChild(area);
-    area.select();
-    try { document.execCommand('copy'); done(); }
-    catch (err) { toast(t('msg_copy_failed'), 'error'); }
-    document.body.removeChild(area);
-  }
-  restartTunnelBtn.addEventListener('click', function(){
-    restartTunnelBtn.disabled = true;
-    tunnelRestartSpinner.classList.remove('hidden');
-    tunnelRestartIcon.classList.add('hidden');
-    apiWithStatus('/api/tunnel/restart', 'POST', {}).then(function(result){
-      restartTunnelBtn.disabled = false;
-      tunnelRestartSpinner.classList.add('hidden');
-      tunnelRestartIcon.classList.remove('hidden');
-      var data = result.data;
-      if (result.status === 401) { return; }
-      if (result.status === 200 && data && data.success !== false) {
-        if (data.public_url) { renderTunnel({public_url: data.public_url}); }
-        else { refreshStatus(); }
-        toast(t('msg_tunnel_restarted'), 'success');
-        return;
-      }
-      toast(data && (data.error || data.detail || data.message) ? String(data.error || data.detail || data.message) : t('err_tunnel_restart_failed'), 'error');
-    });
   });
 
   /* ---------- Token health ---------- */
@@ -3080,21 +2966,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   });
 
   /* ---------- Settings ---------- */
-  function renderWebhookStatus(){
-    if (!webhookStatusEl) { return; }
-    webhookStatusEl.textContent = webhookSet ? t('settings_webhook_saved') : t('settings_webhook_none');
-    webhookStatusEl.className = 'badge ' + (webhookSet ? 'token-badge-valid' : 'badge-connecting');
-    if (webhookClearBtn) { webhookClearBtn.classList.toggle('hidden', !webhookSet); }
-  }
   function applySettings(settings){
     if (!settings || typeof settings !== 'object') { return; }
-    settingsMasked = settings.webhook_url_masked || '';
-    webhookSet = !!settings.webhook_set;
-    settingsWebhookInput.value = settingsMasked;
     autoFilterToggle.checked = !!settings.auto_filter_tokens;
-    enableTunnelToggle.checked = !!settings.enable_tunnel;
     autoStartToggle.checked = !!settings.auto_start_bots;
-    renderWebhookStatus();
   }
   function loadSettings(){
     if (!token) { return; }
@@ -3103,18 +2978,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       applySettings(data.settings || data);
     });
   }
-  webhookClearBtn.addEventListener('click', function(){
-    settingsWebhookInput.value = '';
-    settingsWebhookInput.focus();
-  });
   saveSettingsBtn.addEventListener('click', function(){
-    var webhookValue = settingsWebhookInput.value.trim();
     var payload = {
       auto_filter_tokens: autoFilterToggle.checked,
-      enable_tunnel: enableTunnelToggle.checked,
       auto_start_bots: autoStartToggle.checked
     };
-    if (webhookValue !== settingsMasked) { payload.webhook_url = webhookValue; }
     saveSettingsBtn.disabled = true;
     settingsSpinner.classList.remove('hidden');
     apiWithStatus('/api/settings', 'PUT', payload).then(function(result){
@@ -3123,16 +2991,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       var data = result.data;
       if (result.status === 401) { return; }
       if (result.status === 200 && data && data.success !== false) {
-        if (data.settings) {
-          applySettings(data.settings);
-        } else {
-          if (payload.webhook_url !== undefined) {
-            settingsMasked = payload.webhook_url;
-            webhookSet = !!payload.webhook_url;
-            settingsWebhookInput.value = settingsMasked;
-          }
-          renderWebhookStatus();
-        }
+        if (data.settings) { applySettings(data.settings); }
         toast(t('msg_settings_saved'), 'success');
         return;
       }
