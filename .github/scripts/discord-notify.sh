@@ -31,12 +31,13 @@ pr_number=$(jq -r '.number // empty' <<<"$pr")
 pr_url=$(jq -r '.html_url // empty' <<<"$pr")
 body=$(jq -r '.body // ""' <<<"$pr" | tr -d '\r')
 
-# Lines after the "Для Discord" heading, up to the next "## " heading; HTML comments dropped.
+# Lines after the "Для Discord" heading, up to the next "## " heading; HTML comments
+# and the "Generated with Claude Code" footer dropped.
 section=$(printf '%s\n' "$body" | awk '
   /^##[[:space:]].*Для Discord/ { on=1; next }
   on && /^##[[:space:]]/ { exit }
   on { print }
-' | perl -0pe 's/<!--.*?-->//gs; s/\A\s+//; s/\s+\z//')
+' | perl -0pe 's/<!--.*?-->//gs; s/^.*Generated with.*Claude Code.*\n?//mg; s/\A\s+//; s/\s+\z//')
 
 title="Вышло обновление"
 if [ -n "$section" ]; then

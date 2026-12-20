@@ -3,7 +3,7 @@ import aiohttp
 import os
 import csv
 import colorama
-from colorama import Fore, Style
+from colorama import Fore
 
 colorama.init(autoreset=True)
 

@@ -373,7 +373,6 @@ async def _restart_process_after_response() -> None:
         (lifespan stops bots + tunnel); if that hangs too long, ``os._exit`` is the
         last resort. Under systemd, ``Restart=always`` restarts it.
     """
-    global _restart_scheduled
     await asyncio.sleep(0.5)
     app_logger.warning(
         "Process restart requested from the dashboard; shutting down (systemd "

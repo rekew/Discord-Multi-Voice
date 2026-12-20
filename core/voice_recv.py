@@ -43,7 +43,6 @@ except ImportError:  # pragma: no cover
 SAMPLE_RATE = 48000
 CHANNELS = 2
 SAMPLE_WIDTH = 2
-FRAME_BYTES = 960 * CHANNELS * SAMPLE_WIDTH  # 20 ms
 OPUS_SILENCE = b"\xf8\xff\xfe"
 DAVE_MAGIC = b"\xfa\xfa"
 RTP_PAYLOAD_OPUS = 120
@@ -74,7 +73,6 @@ def pcm_to_wav(pcm: bytes, rate: int = 16000) -> bytes:
 class _Speaker:
     decoder: Any
     pcm: bytearray = field(default_factory=bytearray)
-    started_at: float = 0.0
     last_packet_at: float = 0.0
     last_seq: int | None = None
 
@@ -271,8 +269,6 @@ class VoiceReceiver:
                 frames.append(speaker.decoder.decode(None, fec=False))
             now = time.monotonic()
             if collect:
-                if not speaker.pcm:
-                    speaker.started_at = now
                 for frame in frames:
                     speaker.pcm.extend(frame)
             speaker.last_packet_at = now
