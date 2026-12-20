@@ -120,7 +120,7 @@ class VoiceReceiver:
         self._identify_after: dict[int, float] = {}
         self.stats = {
             "packets": 0, "decoded": 0, "unknown_ssrc": 0, "ignored": 0,
-            "dropped": 0, "dave_errors": 0, "opus_errors": 0, "identified": 0,
+            "dropped": 0, "dave_errors": 0, "opus_errors": 0, "identified": 0, "padded": 0,
         }
 
     # ------------------------------------------------------------------
@@ -258,8 +258,12 @@ class VoiceReceiver:
                 frames.append(speaker.decoder.decode(opus, fec=False))
             except Exception as exc:
                 self.stats["opus_errors"] += 1
-                self._warn_once("opus", "Opus decode error: %s", exc)
-                return
+                self._warn_once(
+                    "opus", "Opus decode error: %s (rtp %s, payload %d B, tail %s)",
+                    exc, bytes(data[:2]).hex(), len(opus), bytes(opus[-4:]).hex(),
+                )
+                # Conceal the broken frame instead of leaving a 20 ms hole.
+                frames.append(speaker.decoder.decode(None, fec=False))
             now = time.monotonic()
             if collect:
                 if not speaker.pcm:
@@ -289,6 +293,14 @@ class VoiceReceiver:
         if has_ext:
             ext_words = struct.unpack_from(">H", data, header_len - 2)[0]
             plain = plain[ext_words * 4 :]
+        if data[0] & 0x20 and plain:
+            # RTP padding (WebRTC adds it, e.g. while probing bandwidth): the last
+            # byte is the padding length. Left in, the payload no longer ends with
+            # the DAVE marker, so it was fed to Opus still encrypted -> dropout.
+            self.stats["padded"] += 1
+            plain = plain[: -plain[-1]] if plain[-1] <= len(plain) else b""
+            if not plain:
+                return None  # padding-only packet: no audio
         return plain
 
     def _identify(self, ssrc: int, payload: bytes) -> tuple[int, bytes | None] | None:
