@@ -57,29 +57,23 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Post "new update" to a Discord channel once the image for main is published.
-  # Needs the repo secret DISCORD_WEBHOOK (channel → Integrations → Webhooks);
-  # without it the job does nothing.
+  # Post a "new update" embed to Discord once the image for main is published.
+  # Text: the "📣 Для Discord" section of the merged PR (see the PR template).
+  # Needs the repo secret DISCORD_WEBHOOK; without it the job does nothing.
   notify:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - uses: actions/checkout@v4
       - name: Send update notice to Discord
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          MSG: ${{ github.event.head_commit.message }}
-          URL: ${{ github.event.head_commit.url }}
-        run: |
-          if [ -z "$WEBHOOK" ]; then
-            echo "DISCORD_WEBHOOK is not set; skipping."
-            exit 0
-          fi
-          # A merge commit's first line is "Merge pull request #N from ..."; the
-          # PR title is the first non-empty line after it.
-          TITLE=$(printf '%s\n' "$MSG" | awk 'NR==1{first=$0; if (first !~ /^Merge pull request/) {print; done=1; exit}; next} NF{print; done=1; exit} END{if(!done) print first}')
-          jq -n --arg t "$TITLE" --arg u "$URL" '{
-            content: ("🚀 **Новое обновление**\n" + $t + "\n<" + $u + ">\nОбновить: `docker-update.sh` / `docker-update.bat`"),
-            allowed_mentions: {parse: []}
-          }' | curl -sSf -H 'Content-Type: application/json' -d @- "$WEBHOOK"
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          SERVER_URL: ${{ github.server_url }}
+        run: .github/scripts/discord-notify.sh
