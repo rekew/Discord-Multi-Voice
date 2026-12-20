@@ -83,8 +83,11 @@ class VoiceReceiver:
     """Attach to a connected ``VoiceClient`` and decode each person's voice.
 
         Two kinds of consumer (can run at once):
-        * ``on_utterance``: group utterances (Voice AI); people in ``ignore_user_ids`` are skipped.
-        * ``frame_sinks``: receive every 20 ms frame of everyone (live listening).
+        * ``on_utterance``: group utterances (Voice AI).
+        * ``frame_sinks``: receive every 20 ms frame of each speaker (live listening).
+
+        People in ``ignore_user_ids`` (our own bots) are dropped for both, before
+        any decrypt/decode work.
     """
 
     def __init__(
@@ -100,6 +103,8 @@ class VoiceReceiver:
         self.vc = vc
         self.on_utterance = on_utterance
         self.ignore_user_ids = ignore_user_ids or (lambda: set())
+        # Cached copy, refreshed about once a second: _on_packet runs ~50x/s per speaker.
+        self._ignored: frozenset[int] = frozenset()
         self.silence_seconds = silence_seconds
         self.min_seconds = min_seconds
         self.max_seconds = max_seconds
@@ -207,7 +212,7 @@ class VoiceReceiver:
         sinks = list(self.frame_sinks)
         with self._lock:
             user_id = self._ssrc_users.get(ssrc)
-        if user_id is not None and user_id in self.ignore_user_ids() and not sinks:
+        if user_id is not None and user_id in self._ignored:
             self.stats["ignored"] += 1
             return
 
@@ -231,7 +236,7 @@ class VoiceReceiver:
                 self.stats["unknown_ssrc"] += 1
                 return
             user_id, opus = found
-            if not sinks and user_id in self.ignore_user_ids():
+            if user_id in self._ignored:
                 self.stats["ignored"] += 1
                 return
         else:
@@ -239,7 +244,7 @@ class VoiceReceiver:
         if opus is None or opus == OPUS_SILENCE:
             return
 
-        collect = self.on_utterance is not None and user_id not in self.ignore_user_ids()
+        collect = self.on_utterance is not None
         frames: list[bytes] = []
         with self._lock:
             speaker = self._speakers.get(ssrc)
@@ -348,9 +353,13 @@ class VoiceReceiver:
         channel = getattr(self.vc, "channel", None)
         members = getattr(channel, "members", None) or []
         me = getattr(getattr(self.vc, "user", None), "id", None)
-        # Everyone in the channel (including our own other bots, so live listening works);
-        # Voice AI skips people in ignore_user_ids when grouping utterances.
+        # Everyone in the channel, our own bots included: identifying a bot's SSRC
+        # once lets its packets be dropped cheaply instead of retried forever.
         self._candidates = [m.id for m in members if m.id != me]
+        try:
+            self._ignored = frozenset(self.ignore_user_ids())
+        except Exception:  # keep the previous set
+            pass
 
     def _decrypt_dave(self, user_id: int, payload: bytes) -> bytes | None:
         conn = self.vc._connection
