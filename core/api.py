@@ -26,7 +26,6 @@ from core.auth import create_token
 from core import music
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
-from core.tunnel import tunnel_manager
 from core.voice_ai import is_piper_voice, piper_tts, voice_ai
 from core.voice_hub import receiver_hub
 
@@ -209,10 +208,8 @@ class DmReplyBody(BaseModel):
 class SettingsBody(BaseModel):
     """Body to update the options config (missing fields = keep as-is)."""
 
-    webhook_url: str | None = None
     auto_filter_tokens: bool | None = None
     auto_start_bots: bool | None = None
-    enable_tunnel: bool | None = None
 
 
 class PasswordBody(BaseModel):
@@ -255,14 +252,17 @@ _login_failures: dict[str, deque[float]] = {}
 
 
 def _client_ip(request: Request) -> str:
-    """Client IP for throttling; prefers a header set by Cloudflare/a local proxy."""
-    for header in ("cf-connecting-ip", "x-forwarded-for"):
-        value = request.headers.get(header, "")
-        if value:
-            return value.split(",")[0].strip()
-    if request.client is not None:
-        return request.client.host
-    return "unknown"
+    """Client IP for throttling.
+
+        X-Forwarded-For is trusted only from a reverse proxy on this machine;
+        from anyone else it could be faked to dodge the login limit.
+    """
+    host = request.client.host if request.client is not None else "unknown"
+    if host in ("127.0.0.1", "::1"):
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return host
 
 
 def _login_retry_after(ip: str) -> int | None:
@@ -289,22 +289,11 @@ def _record_login_failure(ip: str) -> None:
 SNOWFLAKE_PATTERN = re.compile(r"\d{17,20}")
 
 
-def _mask_webhook(url: str) -> str:
-    """Mask a webhook URL, keeping only the last 4 characters for the dashboard to identify it."""
-    if not url:
-        return ""
-    return "••••" + url[-4:]
-
-
 def _settings_payload() -> dict[str, Any]:
-    """Return safe options config (never exposes the webhook secret)."""
-    webhook = getattr(config, "webhook_url", "") or ""
+    """Return the options config shown in the dashboard."""
     return {
-        "webhook_url_masked": _mask_webhook(webhook),
-        "webhook_set": bool(webhook),
         "auto_filter_tokens": bool(getattr(config, "auto_filter_tokens", True)),
         "auto_start_bots": bool(getattr(config, "auto_start_bots", False)),
-        "enable_tunnel": bool(getattr(config, "enable_tunnel", True)),
     }
 
 
@@ -350,27 +339,11 @@ def _system_status_payload() -> dict[str, Any]:
     }
 
 
-async def _apply_tunnel_live(enabled: bool) -> None:
-    """Apply ENABLE_TUNNEL immediately: off stops the tunnel, on starts it in the background.
-
-        Starting runs in the background because waiting for the URL can take ~25s; the
-        new-link notification callback still fires when the tunnel gets a URL (wired in dashboard.py).
-    """
-    if not enabled:
-        await tunnel_manager.stop()
-        app_logger.info("Disabled the Cloudflare Tunnel per config from the dashboard.")
-        return
-    if tunnel_manager.is_running:
-        return
-    app_logger.info("Re-enabling the Cloudflare Tunnel per config from the dashboard...")
-    asyncio.create_task(tunnel_manager.start(config.port))
-
-
 async def _restart_process_after_response() -> None:
     """Shut down gracefully, then exit the process after the response has been sent.
 
         Sends SIGTERM to this process so uvicorn runs a graceful shutdown
-        (lifespan stops bots + tunnel); if that hangs too long, ``os._exit`` is the
+        (lifespan stops the bots); if that hangs too long, ``os._exit`` is the
         last resort. Under systemd, ``Restart=always`` restarts it.
     """
     await asyncio.sleep(0.5)
@@ -382,10 +355,6 @@ async def _restart_process_after_response() -> None:
         await asyncio.wait_for(bot_manager.stop_all(), timeout=10)
     except Exception as exc:
         app_logger.warning("Stopping bots during restart was not clean: %s", exc)
-    try:
-        await asyncio.wait_for(tunnel_manager.stop(), timeout=10)
-    except Exception as exc:
-        app_logger.warning("Stopping the tunnel during restart was not clean: %s", exc)
     with contextlib.suppress(Exception):
         os.kill(os.getpid(), signal.SIGTERM)
     await asyncio.sleep(5)
@@ -423,8 +392,8 @@ async def login(body: LoginBody, request: Request) -> dict[str, Any] | JSONRespo
 
 @router.get("/status")
 async def get_status() -> dict[str, Any]:
-    """Overview of bot and tunnel status."""
-    return {**bot_manager.get_summary(), **tunnel_manager.get_status()}
+    """Overview of bot status."""
+    return bot_manager.get_summary()
 
 
 @router.post("/start")
@@ -1076,21 +1045,14 @@ async def filter_tokens() -> dict[str, Any] | JSONResponse:
 
 @router.get("/settings")
 async def get_settings() -> dict[str, Any]:
-    """Return the options config; the webhook is always masked."""
+    """Return the options config."""
     return _settings_payload()
 
 
 @router.put("/settings", response_model=None)
 async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
-    """Save the options config to ``.env`` and apply it immediately in memory.
-
-        A ``webhook_url`` starting with "•" means a masked value sent back
-        up from the UI and is kept as-is; an empty string means clear the webhook.
-    """
+    """Save the options config to ``.env`` and apply it immediately in memory."""
     updates: dict[str, str] = {}
-
-    if body.webhook_url is not None and not body.webhook_url.startswith("•"):
-        updates["WEBHOOK_URL"] = body.webhook_url.strip()
 
     if body.auto_filter_tokens is not None:
         updates["AUTO_FILTER_TOKENS"] = (
@@ -1098,10 +1060,6 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
         )
     if body.auto_start_bots is not None:
         updates["AUTO_START_BOTS"] = "true" if body.auto_start_bots else "false"
-    if body.enable_tunnel is not None:
-        updates["ENABLE_TUNNEL"] = "true" if body.enable_tunnel else "false"
-
-    tunnel_was_enabled = bool(getattr(config, "enable_tunnel", True))
 
     if updates:
         ENV_FILE.touch(exist_ok=True)
@@ -1114,10 +1072,6 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
         app_logger.info(
             "Updated the config from the dashboard: %s", ", ".join(sorted(updates))
         )
-
-    tunnel_now_enabled = bool(getattr(config, "enable_tunnel", True))
-    if tunnel_now_enabled != tunnel_was_enabled:
-        await _apply_tunnel_live(tunnel_now_enabled)
 
     return _settings_payload()
 
@@ -1144,15 +1098,6 @@ async def update_password(body: PasswordBody) -> dict[str, Any] | JSONResponse:
     config.reload()
     app_logger.info("Changed the dashboard password from the dashboard.")
     return {"success": True}
-
-
-@router.post("/tunnel/restart")
-async def restart_tunnel() -> dict[str, Any]:
-    """Stop and restart the Cloudflare Tunnel; the notify callback fires on the new URL."""
-    app_logger.info("Restarting the Cloudflare Tunnel as requested from the dashboard...")
-    await tunnel_manager.stop()
-    public_url = await tunnel_manager.start(config.port)
-    return {"success": public_url is not None, "public_url": public_url}
 
 
 @router.post("/system/restart", response_model=None)

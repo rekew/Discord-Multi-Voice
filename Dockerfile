@@ -24,14 +24,6 @@ RUN apt-get update \
         ffmpeg libopus0 espeak-ng ca-certificates curl tini \
     && rm -rf /var/lib/apt/lists/*
 
-# Cloudflare Tunnel binary (optional public link to the dashboard).
-ARG TARGETARCH
-RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
-    && curl -fsSL -o /usr/local/bin/cloudflared \
-        "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${arch}" \
-    && chmod +x /usr/local/bin/cloudflared \
-    && cloudflared --version
-
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
