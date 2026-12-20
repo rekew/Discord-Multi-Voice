@@ -1,14 +1,9 @@
-import os
 import time
 import sys
-import threading
 
 # Check dependencies
 try:
     from selenium import webdriver
-    from selenium.webdriver.common.by import By
-    from selenium.webdriver.support.ui import WebDriverWait
-    from selenium.webdriver.support import expected_conditions as EC
 except ImportError:
     print("[-] Missing library! Please install: pip install selenium")
     print("[-] Also ensure you have Chrome/Chromium and 'chromedriver' installed.")

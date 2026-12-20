@@ -2722,30 +2722,6 @@ class BotManager:
         )
         return moved
 
-    async def broadcast_message(self, channel_id: int, content: str) -> int:
-        """Send a message with all ready bots; returns the number of sends that succeeded."""
-        sent = 0
-        for bot in self.bots:
-            if not bot.is_ready():
-                continue
-            try:
-                channel = bot.get_channel(channel_id)
-                if channel is None:
-                    channel = await bot.fetch_channel(channel_id)
-                await channel.send(content)
-                sent += 1
-                # Small delay to avoid rate limits
-                await asyncio.sleep(0.1)
-            except Exception as exc:
-                app_logger.error(
-                    "Sending a message via %s failed: %s", bot.token_masked, exc
-                )
-
-        app_logger.info(
-            "Sent a message with %d bots to channel %s", sent, channel_id
-        )
-        return sent
-
     def get_available_voice_channels(self, bot_id: int | str) -> list[dict[str, Any]]:
         """List the voice/stage channels in the guilds the bot has joined."""
         bot = self._find_bot(bot_id)

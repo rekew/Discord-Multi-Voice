@@ -4,7 +4,6 @@ import asyncio
 import logging
 import os
 import sys
-import csv
 from typing import List, Optional
 from colorama import Fore, Style, init
 
@@ -15,8 +14,6 @@ init(autoreset=True)
 # MONKEY PATCH: Fix discord.py-self compatibility with new Discord API
 # -----------------------------------------------------------------------------
 try:
-    import discord
-    
     # 1. Helper to safely patch FriendFlags
     def _patched_friend_flags_from_dict(cls, data):
         if data is None:
@@ -228,7 +225,6 @@ class BotManager:
 
     async def start_all(self, delay: float = 5.0) -> None:
         """Start all bots (with a delay to avoid rate limits)."""
-        tasks = []
         num_channels = len(self.channel_ids)
         
         for i, token in enumerate(self.tokens):
@@ -452,8 +448,6 @@ class BotManager:
 # -----------------------------------------------------------------------------
 # MAIN ENTRY
 # -----------------------------------------------------------------------------
-from colorama import Style
-
 async def main():
     os.system('cls' if os.name == 'nt' else 'clear')
     print(Fore.MAGENTA + BANNER)

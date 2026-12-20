@@ -271,7 +271,7 @@ async def _download(url: str) -> tuple[Path, dict[str, Any]]:
             _touch(cached[0])
             return cached[0], {"url": url, "source": "YouTube"}
 
-    def too_long(info: dict[str, Any], *, incomplete: bool) -> str | None:
+    def too_long(info: dict[str, Any]) -> str | None:
         duration = info.get("duration")
         if info.get("is_live"):
             return "Live streams can't be played"
@@ -292,7 +292,7 @@ async def _download(url: str) -> tuple[Path, dict[str, Any]]:
         downloads = info.get("requested_downloads") or []
         path = Path(downloads[0]["filepath"]) if downloads else Path(ydl.prepare_filename(info))
         if not path.is_file():
-            reason = too_long(info, incomplete=False)
+            reason = too_long(info)
             raise MusicError(reason or "Download failed (file too big or unavailable)")
         return path, {**_entry_info(info), "source": info.get("extractor_key") or "YouTube"}
 

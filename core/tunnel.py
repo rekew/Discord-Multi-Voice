@@ -42,11 +42,6 @@ class CloudflareTunnelManager:
         if callback not in self._url_callbacks:
             self._url_callbacks.append(callback)
 
-    def remove_url_callback(self, callback: UrlCallback) -> None:
-        """Remove a registered URL callback."""
-        if callback in self._url_callbacks:
-            self._url_callbacks.remove(callback)
-
     def _notify_url_callbacks(self, url: str) -> None:
         """Call URL callbacks (sync/async) safely, without breaking tunnel start."""
         for callback in list(self._url_callbacks):

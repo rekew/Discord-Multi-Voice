@@ -449,7 +449,6 @@ class VideoReceiver:
         self._ssrc_cache: set[int] = set()
         self._ssrc_cache_at = 0.0
         self._warned: set[str] = set()
-        self.last_frame_at = 0.0
         self.stats = {"packets": 0, "frames": 0, "lost": 0, "dave_errors": 0,
                       "dropped": 0, "keyframes": 0, "pli": 0}
 
@@ -579,4 +578,3 @@ class VideoReceiver:
             self._need_keyframe = True
             return
         self.stats["frames"] += 1
-        self.last_frame_at = now

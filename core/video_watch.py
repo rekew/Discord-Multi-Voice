@@ -338,7 +338,6 @@ class VideoFeed:
         self.receiver: VideoReceiver | None = None
         self.stream_conn: StreamConnection | None = None
         self.conn: Any = None
-        self.started_at = time.monotonic()
 
     def _on_jpeg(self, jpeg: bytes, _width: int, _height: int) -> None:
         # Decoder thread; each sink hands the frame to its own event loop.

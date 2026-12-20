@@ -4,13 +4,11 @@ Mở trình duyệt -> Anh đăng nhập thủ công -> Lấy token + user info 
 """
 
 import undetected_chromedriver as uc
-from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from colorama import Fore, Style, init
 import requests
 import time
-import json
 import logging
 from datetime import datetime
 from typing import Optional
