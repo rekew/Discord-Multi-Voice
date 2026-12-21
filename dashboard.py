@@ -18,6 +18,7 @@ from core.api import router as api_router
 from core.auth import auth_middleware
 from core.engine import bot_manager, raise_open_file_limit
 from core.logger import app_logger, log_handler
+from core.rich_presence import rich_presence
 from core.web import dashboard_route, listen_endpoint, watch_endpoint, websocket_endpoint
 
 BANNER = """
@@ -53,6 +54,7 @@ async def shutdown() -> None:
         return
     _shutdown_done = True
 
+    await rich_presence.stop()
     await bot_manager.stop_all()
     print("System stopped.")
     sys.stdout.flush()
@@ -77,6 +79,17 @@ def create_app() -> FastAPI:
         "/", dashboard_route, methods=["GET"], response_class=HTMLResponse
     )
     return app
+
+
+def _presence_summary() -> dict[str, object]:
+    """Bot counts for Rich Presence (cheaper than the full dashboard summary)."""
+    bots = list(bot_manager.bots)
+    return {
+        "total_bots": len(bots),
+        "ready_bots": sum(1 for bot in bots if bot.is_ready()),
+        "bots_in_voice": sum(1 for bot in bots if bot.is_in_voice),
+        "active_mode": bot_manager.active_mode,
+    }
 
 
 def _schedule_auto_start() -> None:
@@ -159,6 +172,12 @@ async def main() -> None:
 
     loop = asyncio.get_running_loop()
     log_handler.set_loop(loop)
+
+    # Discord Rich Presence (your own profile) — no-op unless enabled in Settings/.env
+    rich_presence.configure(
+        config.discord_rpc, config.discord_rpc_client_id, config.discord_rpc_image
+    )
+    rich_presence.start(_presence_summary)
 
     app = create_app()
     lan_ip = get_local_ip()

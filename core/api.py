@@ -26,6 +26,7 @@ from core.auth import create_token
 from core import music
 from core.engine import AUDIO_CACHE_DIR, bot_manager, synthesize_tts
 from core.logger import app_logger, log_handler
+from core.rich_presence import rich_presence
 from core.voice_ai import is_piper_voice, piper_tts, voice_ai
 from core.voice_hub import receiver_hub
 
@@ -210,6 +211,8 @@ class SettingsBody(BaseModel):
 
     auto_filter_tokens: bool | None = None
     auto_start_bots: bool | None = None
+    discord_rpc: bool | None = None
+    discord_rpc_client_id: str | None = Field(default=None, max_length=32)
 
 
 class PasswordBody(BaseModel):
@@ -294,6 +297,9 @@ def _settings_payload() -> dict[str, Any]:
     return {
         "auto_filter_tokens": bool(getattr(config, "auto_filter_tokens", True)),
         "auto_start_bots": bool(getattr(config, "auto_start_bots", False)),
+        "discord_rpc": bool(getattr(config, "discord_rpc", False)),
+        "discord_rpc_client_id": str(getattr(config, "discord_rpc_client_id", "")),
+        "discord_rpc_status": rich_presence.status,
     }
 
 
@@ -1060,6 +1066,16 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
         )
     if body.auto_start_bots is not None:
         updates["AUTO_START_BOTS"] = "true" if body.auto_start_bots else "false"
+    if body.discord_rpc is not None:
+        updates["DISCORD_RPC"] = "true" if body.discord_rpc else "false"
+    if body.discord_rpc_client_id is not None:
+        client_id = body.discord_rpc_client_id.strip()
+        if client_id and not SNOWFLAKE_PATTERN.fullmatch(client_id):
+            return JSONResponse(
+                status_code=400,
+                content={"success": False, "error": "Client ID must be the application's numeric ID."},
+            )
+        updates["DISCORD_RPC_CLIENT_ID"] = client_id
 
     if updates:
         ENV_FILE.touch(exist_ok=True)
@@ -1069,6 +1085,9 @@ async def update_settings(body: SettingsBody) -> dict[str, Any] | JSONResponse:
         config.reload()
         # Sync down to the engine immediately (the engine doesn't import config)
         bot_manager.auto_filter_tokens = bool(config.auto_filter_tokens)
+        rich_presence.configure(
+            config.discord_rpc, config.discord_rpc_client_id, config.discord_rpc_image
+        )
         app_logger.info(
             "Updated the config from the dashboard: %s", ", ".join(sorted(updates))
         )

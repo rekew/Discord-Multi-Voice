@@ -875,6 +875,13 @@ input,select,textarea{max-width:100%;min-width:0;}
 .tool-pane>.panel{container-type:inline-size;}
 @container (min-width:720px){ .bulk-grid{grid-template-columns:repeat(4,minmax(0,1fr));} }
 .nav-tool.on{background:var(--accent-soft);color:var(--accent);}
+#settings-rpc-client{margin-top:2px;}
+.switch-row + .settings-field{margin-top:12px;}
+.rpc-status{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:12.5px;color:var(--text-muted);}
+.rpc-status[hidden]{display:none;}
+.rpc-status.valid .health-dot{background:var(--green);}
+.rpc-status.invalid .health-dot{background:var(--red);}
+.rpc-status.unknown .health-dot{background:var(--yellow);}
 
 /* Session: compact, one-line fields; START/STOP in the header; toggles as paired segments. */
 .session-panel{max-width:980px;}
@@ -1713,6 +1720,23 @@ input,select,textarea{max-width:100%;min-width:0;}
             </span>
           </label>
         </div>
+        <div class="settings-group">
+          <div class="settings-group-title" data-i18n="settings_group_rpc">Discord profile</div>
+          <label class="switch-row">
+            <input id="settings-rpc" class="switch-input" type="checkbox">
+            <span class="switch-track"></span>
+            <span class="switch-text">
+              <span class="switch-label" data-i18n="settings_rpc">Show on my Discord profile</span>
+              <span class="switch-hint" data-i18n="settings_rpc_hint">Rich Presence: "Playing …" with live bot counts. Works only when the dashboard runs on the same computer as the Discord app.</span>
+            </span>
+          </label>
+          <div class="settings-field">
+            <label class="field-label" for="settings-rpc-client" data-i18n="settings_rpc_client">Application ID</label>
+            <input id="settings-rpc-client" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="e.g. 1234567890123456789">
+            <span class="hint"><span data-i18n="settings_rpc_client_hint">Create an application at</span> <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">discord.com/developers</a> <span data-i18n="settings_rpc_client_hint2">and paste its Application ID. Its name is what shows after "Playing".</span></span>
+          </div>
+          <div class="rpc-status" id="settings-rpc-status" hidden><span class="health-dot"></span><span id="settings-rpc-status-text"></span></div>
+        </div>
         <div class="settings-actions">
           <button id="save-settings" class="btn btn-primary" type="button">
             <span class="spinner hidden" id="settings-spinner"></span>
@@ -2005,6 +2029,12 @@ input,select,textarea{max-width:100%;min-width:0;}
       token_empty: 'No tokens yet.',
       token_edit_hint: 'Full tokens — one per line',
       settings_auto_start: 'Auto-start bots on boot',
+      settings_group_rpc: 'Discord profile', settings_rpc: 'Show on my Discord profile',
+      settings_rpc_hint: 'Rich Presence: "Playing …" with live bot counts. Works only when the dashboard runs on the same computer as the Discord app.',
+      settings_rpc_client: 'Application ID', settings_rpc_client_hint: 'Create an application at',
+      settings_rpc_client_hint2: 'and paste its Application ID. Its name is what shows after "Playing".',
+      rpc_status_connected: 'Connected — visible on your profile', rpc_status_discord_not_found: 'Discord app not found on this computer',
+      rpc_status_no_client_id: 'Enter an Application ID to turn it on', rpc_status_error: 'Error',
       settings_auto_start_hint: 'Start the bots automatically when the server starts, using the saved settings.',
       settings_group_danger: 'Danger zone',
       lbl_current_password: 'Current password',
@@ -2096,6 +2126,8 @@ input,select,textarea{max-width:100%;min-width:0;}
   var filterTokensBtn = $('filter-tokens'), filterSpinner = $('filter-spinner'), filterLabel = $('filter-label');
   var autoFilterToggle = $('settings-auto-filter');
   var saveSettingsBtn = $('save-settings'), settingsSpinner = $('settings-spinner');
+  var rpcToggle = $('settings-rpc'), rpcClientInput = $('settings-rpc-client');
+  var rpcStatusBox = $('settings-rpc-status'), rpcStatusText = $('settings-rpc-status-text');
   var autoStartToggle = $('settings-auto-start');
   var currentPwInput = $('settings-current-password'), newPwInput = $('settings-new-password');
   var changePwBtn = $('change-password'), pwSpinner = $('password-spinner');
@@ -3105,6 +3137,19 @@ input,select,textarea{max-width:100%;min-width:0;}
     if (!settings || typeof settings !== 'object') { return; }
     autoFilterToggle.checked = !!settings.auto_filter_tokens;
     autoStartToggle.checked = !!settings.auto_start_bots;
+    rpcToggle.checked = !!settings.discord_rpc;
+    if (document.activeElement !== rpcClientInput) { rpcClientInput.value = settings.discord_rpc_client_id || ''; }
+    renderRpcStatus(String(settings.discord_rpc_status || 'off'));
+  }
+  function renderRpcStatus(status){
+    var cls = '', text = '';
+    if (status === 'connected') { cls = 'valid'; text = t('rpc_status_connected'); }
+    else if (status === 'discord_not_found') { cls = 'unknown'; text = t('rpc_status_discord_not_found'); }
+    else if (status === 'no_client_id') { cls = 'unknown'; text = t('rpc_status_no_client_id'); }
+    else if (status.indexOf('error:') === 0) { cls = 'invalid'; text = t('rpc_status_error') + ': ' + status.slice(6).trim(); }
+    rpcStatusBox.hidden = !text;
+    rpcStatusBox.className = 'rpc-status ' + cls;
+    rpcStatusText.textContent = text;
   }
   function loadSettings(){
     if (!token) { return; }
@@ -3116,7 +3161,9 @@ input,select,textarea{max-width:100%;min-width:0;}
   saveSettingsBtn.addEventListener('click', function(){
     var payload = {
       auto_filter_tokens: autoFilterToggle.checked,
-      auto_start_bots: autoStartToggle.checked
+      auto_start_bots: autoStartToggle.checked,
+      discord_rpc: rpcToggle.checked,
+      discord_rpc_client_id: rpcClientInput.value.trim()
     };
     saveSettingsBtn.disabled = true;
     settingsSpinner.classList.remove('hidden');
@@ -3126,8 +3173,10 @@ input,select,textarea{max-width:100%;min-width:0;}
       var data = result.data;
       if (result.status === 401) { return; }
       if (result.status === 200 && data && data.success !== false) {
-        if (data.settings) { applySettings(data.settings); }
+        applySettings(data.settings || data);
         toast(t('msg_settings_saved'), 'success');
+        // Rich Presence connects in the background; refresh its status shortly after.
+        setTimeout(loadSettings, 2500);
         return;
       }
       toast(data && (data.error || data.detail || data.message) ? String(data.error || data.detail || data.message) : t('err_settings_save'), 'error');
