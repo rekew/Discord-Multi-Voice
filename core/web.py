@@ -322,27 +322,16 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .stat-card.errors.has-errors .stat-value{color:var(--red);}
 
 /* ---------- Main grid ---------- */
-.main-grid{display:grid;grid-template-columns:minmax(0,1fr) 460px;gap:16px;align-items:start;}
 /* Tool dock: tabs + one tool visible at a time, scrolls on its own. */
-.side-col{display:flex;flex-direction:column;gap:10px;position:sticky;top:16px;max-height:calc(100vh - 32px);min-height:0;}
 .tool-tabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:5px;flex:0 0 auto;}
 .tool-tab{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-muted);font:inherit;font-size:11px;letter-spacing:-.01em;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s,border-color .15s;}
 .tool-tab .ico{width:18px;height:18px;}
 .tool-tab:hover{color:var(--text);background:var(--surface-3);}
 .tool-tab[aria-selected="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);}
-.tool-panes{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border-radius:var(--radius-lg);}
-.tool-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
-.tool-pane>*,.side-col>*,.main-grid>*{min-width:0;}
+.tool-pane{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;}
+.tool-pane>*{min-width:0;}
 .tool-pane[hidden]{display:none;}
 .bots-panel{min-height:200px;}
-@media (max-width:520px){ .tool-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));} }
-@media (max-width:1180px){
-  .main-grid{grid-template-columns:minmax(0,1fr);}
-  .side-col{position:static;max-height:none;order:-1;}
-  .tool-panes{overflow:visible;}
-  .bottom-grid{grid-template-columns:1fr;}
-}
-
 /* ---------- Bot cards ---------- */
 .bots-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;}
 .bot-card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:flex;flex-direction:column;gap:10px;transition:border-color .15s;}
@@ -584,7 +573,7 @@ label{display:flex;flex-direction:column;gap:5px;color:var(--text-muted);font-si
 .inbox-composer textarea{flex:1;resize:none;max-height:140px;}
 .inbox-composer .btn{min-height:42px;}
 @media (max-width:1180px){
-  .inbox{grid-template-columns:1fr;height:auto;}
+  .inbox{grid-template-columns:minmax(0,1fr);height:auto;}
   .inbox-col{max-height:none;}
   .inbox-list{max-height:260px;}
   .inbox-messages{height:60vh;}
@@ -727,8 +716,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .stat-card.errors .spark{color:var(--red);}
 
 /* Tool dock */
-.main-grid{grid-template-columns:minmax(0,1fr) 470px;gap:18px;}
-.side-col{top:20px;max-height:calc(100vh - 40px);}
 .tool-tabs{padding:6px;gap:6px;border-radius:var(--radius-lg);background:var(--surface);}
 .tool-tab{min-height:62px;border-radius:12px;font-size:11.5px;gap:5px;}
 .tool-tab .ico{width:20px;height:20px;}
@@ -777,11 +764,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 .login-card h1{font-size:26px;font-weight:800;letter-spacing:-.02em;}
 
 /* Responsive shell */
-@media (max-width:1180px){
-  .main-grid{grid-template-columns:minmax(0,1fr);}
-  .side-col{position:static;max-height:none;order:-1;}
-  .search-field input{width:100%;} .bots-tools{width:100%;} .search-field{flex:1;}
-}
 @media (max-width:960px){
   .app{grid-template-columns:minmax(0,1fr);}
   .sidebar{position:fixed;left:0;top:0;bottom:0;width:260px;transform:translateX(-100%);transition:transform .2s ease;box-shadow:var(--shadow);}
@@ -798,10 +780,157 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   .stat-value{font-size:22px;}
   .spark{width:42%;height:28%;opacity:.75;}
   .chip{height:36px;padding:0 12px;font-size:12px;}
-  .bot-actions{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));}
-  .bot-actions .toggle-btn{width:auto;}
-  .bot-actions .toggle-btn{flex:1 1 0;width:auto;min-width:0;}
+}
+
+/* ---------- Responsive hardening ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+input,select,textarea{max-width:100%;min-width:0;}
+.container{min-width:0;container-type:inline-size;grid-template-columns:minmax(0,1fr);}
+.tab-panel{grid-template-columns:minmax(0,1fr);}
+.inbox-col{min-width:0;}
+.sidebar{height:100dvh;}
+.modal{max-height:calc(100dvh - 40px);overflow-y:auto;}
+/* Stats: 4 across, 2 across when the content column gets narrow (no orphaned card). */
+.stats-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
+@container (max-width:700px){ .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));} }
+.stat-card>div{min-width:0;}
+/* Two-column panels (Settings + System) stack when the content column is narrow. */
+@container (max-width:820px){ .bottom-grid{grid-template-columns:minmax(0,1fr);} }
+.stat-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+/* Bot cards: never wider than their column; long names/channels truncate. */
+.bots-grid{grid-template-columns:minmax(0,1fr);}
+.bot-card{min-width:0;container-type:inline-size;}
+/* Card too narrow for info + actions side by side: actions get their own evenly split row. */
+@container (max-width:640px){
+  .bot-actions{flex:1 1 100%;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));}
+  .bot-actions .toggle-btn{width:auto;min-width:0;}
   .bot-actions .sep{display:none;}
+}
+@container (max-width:400px){
+  .bot-actions{grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+.bot-title{min-width:0;}
+.bot-name{min-width:0;flex:0 1 auto;}
+.bot-title .badge{flex:0 0 auto;}
+.bot-token{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bot-details > span{max-width:100%;min-width:0;}
+.bot-details .t{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bot-details .ico{flex:0 0 auto;}
+.panel-head{flex-wrap:wrap;}
+.panel-head>h2{min-width:0;}
+.chip{max-width:100%;min-width:0;}
+.sys-value{overflow-wrap:anywhere;}
+@media (max-width:860px){
+  /* Status chips on the left, theme/logout pinned right. */
+  .topbar .header-right{order:3;margin-left:auto;width:auto;}
+  .chip{white-space:normal;flex-wrap:wrap;height:auto;min-height:36px;padding:6px 12px;}
+  .search-field input{width:100%;}
+  .bots-tools{width:100%;}
+  .search-field{flex:1;min-width:0;}
+}
+@media (max-width:560px){
+  .container{padding:10px 12px 16px;gap:12px;}
+  .panel{padding:14px;}
+  #logout-btn{width:40px;padding:0;}
+  #logout-btn [data-i18n]{display:none;}
+  .stat-card{padding:12px;gap:10px;}
+  .stat-ico{width:36px;height:36px;}
+  .stat-ico .ico{width:20px;height:20px;}
+  .stat-value{font-size:20px;}
+  .bot-card{padding:12px;gap:12px;}
+  .avatar-wrap .avatar{width:44px;height:44px;}
+  .control-row>label{flex:1 1 100%;}
+  .control-row>.btn{flex:1 1 auto;}
+  .session-fields .f-mode{flex:1 1 0;}
+  .session-fields .f-channels{flex:1 1 100%;}
+  .bulk-pair .btn{min-height:40px;}
+  .control-row input[style*="width"]{width:100% !important;}
+  .mode-row{grid-template-columns:minmax(0,1fr);}
+  .settings-actions .btn{width:100%;min-width:0;}
+  .modal-backdrop{padding:12px;}
+  .modal{padding:16px;}
+  .inbox-messages{height:55vh;height:55dvh;}
+}
+
+/* =====================================================================
+   Layout: Dashboard (stats + bots) and Tools are separate pages
+   ===================================================================== */
+.bots-tools{align-items:center;}
+.quick-session{display:flex;gap:6px;flex:0 0 auto;}
+.quick-session .btn{min-height:40px;border-radius:999px;padding:6px 14px;}
+.quick-session .btn:last-child{width:40px;padding:0;}
+.bots-panel{container-type:inline-size;}
+@container (min-width:1040px){ .bots-grid{grid-template-columns:repeat(2,minmax(0,1fr));} }
+
+/* Tools page: sticky tool switcher, panels side by side when there is room. */
+#panel-tools{max-width:1280px;}
+.tool-tabs{position:sticky;top:12px;z-index:20;box-shadow:0 10px 24px rgba(4,2,20,.35);}
+:root[data-theme="light"] .tool-tabs{box-shadow:0 8px 20px rgba(40,30,110,.10);}
+.tool-tab{flex:1 1 0;}
+.container{align-content:start;}
+/* Multi-panel tools flow into balanced columns; a single panel spans the full width. */
+.tool-pane:not([hidden]){display:block;columns:2 440px;column-gap:16px;}
+.tool-pane:has(> :only-child){columns:auto;}
+.tool-pane>*{break-inside:avoid;margin-bottom:16px;}
+.tool-pane>.panel{container-type:inline-size;}
+@container (min-width:720px){ .bulk-grid{grid-template-columns:repeat(4,minmax(0,1fr));} }
+.nav-tool.on{background:var(--accent-soft);color:var(--accent);}
+
+/* Session: compact, one-line fields; START/STOP in the header; toggles as paired segments. */
+.session-panel{max-width:980px;}
+.session-run{display:flex;gap:8px;}
+.session-run .btn{min-height:38px;min-width:112px;border-radius:999px;}
+.session-fields{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end;}
+.session-fields label{min-width:0;}
+.session-fields input,.session-fields select{width:100%;height:40px;}
+.session-fields .f-mode{flex:0 1 210px;}
+.session-fields .f-delay{flex:0 0 110px;}
+.session-fields .f-channels{flex:1 1 260px;}
+.session-fields .f-small{flex:0 0 auto;}
+.session-fields .f-small input{width:90px;}
+.bulk-title{margin:16px 0 8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);}
+.bulk-pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;}
+.bulk-pair{display:flex;min-width:0;}
+.bulk-pair .btn{flex:1 1 0;min-width:0;min-height:34px;padding:5px 8px;gap:6px;font-size:12px;white-space:nowrap;}
+.bulk-pair .btn>span:last-child{overflow:hidden;text-overflow:ellipsis;}
+.bulk-pair .btn .ico{width:14px;height:14px;}
+.bulk-pair .btn:first-child{border-radius:10px 0 0 10px;}
+.bulk-pair .btn:last-child{border-radius:0 10px 10px 0;margin-left:-1px;}
+
+/* Mobile: bottom tab bar replaces the hamburger. */
+.bottom-nav{display:none;}
+@media (max-width:960px){
+  .nav-toggle{display:none !important;}
+  .bottom-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;position:fixed;left:0;right:0;bottom:0;z-index:45;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -8px 24px rgba(4,2,20,.35);}
+  .bottom-nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;min-height:52px;padding:4px 2px;border:none;border-radius:12px;background:none;color:var(--text-muted);font:inherit;font-size:11px;font-weight:600;cursor:pointer;}
+  .bottom-nav button>span:not(.ico):not(.inbox-badge){max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .bottom-nav .ico{width:21px;height:21px;}
+  .bottom-nav button[aria-current="page"]{color:var(--accent);background:var(--accent-soft);}
+  .bottom-nav .inbox-badge{position:absolute;top:3px;left:calc(50% + 4px);}
+  .container{padding-bottom:calc(88px + env(safe-area-inset-bottom));}
+  .toast-container{top:auto;bottom:calc(80px + env(safe-area-inset-bottom));right:10px;left:10px;width:auto;}
+  .tool-tabs{top:8px;}
+}
+@media (max-width:860px){
+  .quick-session{flex:1 1 100%;}
+  .session-run{flex:1 1 100%;}
+  .session-run .btn{flex:1;min-width:0;}
+  .quick-session .btn:not(:last-child){flex:1;}
+}
+@media (max-width:560px){
+  /* Compact status: stats as one 4-up row, fewer chips. */
+  .chip-uptime,.topbar .health-short{display:none !important;}
+  .chip{white-space:nowrap;flex-wrap:nowrap;}
+  .stats-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+  .stat-card{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;min-height:0;padding:10px 10px 12px;}
+  .stat-ico{display:none;}
+  .spark{width:100%;height:30%;opacity:.5;}
+  .stat-value{font-size:20px;}
+  .stat-label{font-size:11px;}
+  /* Tool switcher: one swipeable row instead of a two-row grid. */
+  .tool-tabs{overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity;}
+  .tool-tabs::-webkit-scrollbar{display:none;}
+  .tool-tab{flex:0 0 auto;min-width:74px;min-height:54px;padding:6px 10px;scroll-snap-align:center;}
 }
 </style>
 </head>
@@ -910,7 +1039,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     <div class="nav-group-title">Tools</div>
     <nav class="nav-tools" aria-label="Tools">
       <button type="button" class="nav-tool" data-goto-tool="session"><span class="ico" data-icon="play"></span><span data-i18n="tool_session">Session</span></button>
-      <button type="button" class="nav-tool" data-goto-tool="sound"><span class="ico" data-icon="volume"></span><span>Voice</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="rename"><span class="ico" data-icon="user"></span><span data-i18n="tool_rename">Rename</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="chat"><span class="ico" data-icon="message"></span><span data-i18n="tool_chat">Chat</span></button>
+      <button type="button" class="nav-tool" data-goto-tool="sound"><span class="ico" data-icon="volume"></span><span data-i18n="tool_sound">Playback</span></button>
       <button type="button" class="nav-tool" data-goto-tool="music"><span class="ico" data-icon="music"></span><span data-i18n="tool_music">Music</span></button>
       <button type="button" class="nav-tool" data-goto-tool="soundboard"><span class="ico" data-icon="smile"></span><span data-i18n="tool_soundboard">Soundboard</span></button>
       <button type="button" class="nav-tool" data-goto-tool="ai"><span class="ico" data-icon="mic"></span><span data-i18n="tool_ai">Voice AI</span></button>
@@ -929,12 +1060,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     </svg>
   </aside>
   <div class="nav-scrim" id="nav-scrim"></div>
+  <nav class="bottom-nav" aria-label="Sections">
+    <button type="button" data-tab-link="control"><span class="ico" data-icon="grid"></span><span data-i18n="bots_title">Bots</span></button>
+    <button type="button" data-tab-link="tools"><span class="ico" data-icon="tools"></span><span data-i18n="tab_tools">Tools</span></button>
+    <button type="button" data-tab-link="messages"><span class="ico" data-icon="message"></span><span data-i18n="tab_messages">Messages</span><span id="bottom-inbox-badge" class="inbox-badge hidden">0</span></button>
+    <button type="button" data-tab-link="tokens"><span class="ico" data-icon="key"></span><span data-i18n="tab_tokens">Tokens</span></button>
+    <button type="button" data-open-nav><span class="ico" data-icon="menu"></span><span data-i18n="tab_more">More</span></button>
+  </nav>
   <div class="container">
 
     <header class="topbar">
       <button id="nav-toggle" class="icon-btn nav-toggle" type="button" aria-label="Menu" aria-expanded="false"><span class="ico" data-icon="menu"></span></button>
       <span class="chip"><span class="chip-dot accent"></span><span data-i18n="stats_mode">Mode</span>: <b id="stat-mode">—</b></span>
-      <span class="chip"><span class="ico" data-icon="clock"></span><span data-i18n="stats_uptime">Uptime</span>: <b id="stat-uptime">00:00:00</b></span>
+      <span class="chip chip-uptime"><span class="ico" data-icon="clock"></span><span data-i18n="stats_uptime">Uptime</span>: <b id="stat-uptime">00:00:00</b></span>
       <span class="chip"><span class="chip-dot green"></span><span data-i18n="stats_tokens">Tokens</span>: <b id="stat-tokens">0</b><span id="tokens-health-short" class="health-short hidden"></span></span>
       <div class="header-right">
         <button id="theme-toggle" class="icon-btn round" type="button" title="Light / dark theme" aria-label="Toggle light or dark theme"><span class="ico" data-icon="sun"></span></button>
@@ -944,6 +1082,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       </div>
     </header>
 
+
+    <div class="tab-panel" id="panel-control" role="tabpanel" aria-labelledby="tab-control" tabindex="0">
     <section class="stats-grid">
       <div class="stat-card">
         <span class="stat-ico"><span class="ico" data-icon="server"></span></span>
@@ -966,13 +1106,15 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
         <svg class="spark" data-spark="errors" viewBox="0 0 120 40" preserveAspectRatio="none" aria-hidden="true"></svg>
       </div>
     </section>
-
-    <div class="tab-panel" id="panel-control" role="tabpanel" aria-labelledby="tab-control" tabindex="0">
-    <main class="main-grid">
       <section class="panel bots-panel">
         <div class="panel-head bots-head">
           <h2><span data-i18n="bots_title">Bots</span> <span class="count" id="bots-count">0</span></h2>
           <div class="bots-tools">
+            <div class="quick-session">
+              <button class="btn btn-success btn-sm" type="button" data-proxy-click="start-btn" title="Start with the Session settings"><span class="ico" data-icon="play"></span><span data-i18n="btn_start">START</span></button>
+              <button class="btn btn-danger btn-sm" type="button" data-proxy-click="stop-btn"><span class="ico" data-icon="stop"></span><span data-i18n="btn_stop">STOP</span></button>
+              <button class="btn btn-sm" type="button" data-goto-tool="session" title="Session settings"><span class="ico" data-icon="settings"></span></button>
+            </div>
             <label class="search-field"><span class="ico" data-icon="search"></span><input id="bots-search" type="search" placeholder="Search bots…" aria-label="Search bots" autocomplete="off" spellcheck="false"></label>
             <select id="bots-filter" aria-label="Filter bots">
               <option value="all">All</option>
@@ -989,8 +1131,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
           <span data-i18n="no_bots">No bots yet</span>
         </div>
       </section>
+    </div>
 
-      <aside class="side-col">
+    <div class="tab-panel" id="panel-tools" role="tabpanel" aria-label="Tools" tabindex="0" hidden>
         <nav class="tool-tabs" role="tablist" aria-label="Tools">
           <button type="button" class="tool-tab" role="tab" data-tool="session" aria-selected="true"><span class="ico" data-icon="play"></span><span data-i18n="tool_session">Session</span></button>
           <button type="button" class="tool-tab" role="tab" data-tool="rename" aria-selected="false"><span class="ico" data-icon="user"></span><span data-i18n="tool_rename">Rename</span></button>
@@ -1002,64 +1145,57 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
         </nav>
         <div class="tool-panes">
           <div class="tool-pane" data-tool-pane="session">
-        <section class="panel">
-          <div class="panel-head"><h2 data-i18n="controls_title">Controls</h2></div>
-          <div class="control-row mode-row">
-            <label><span data-i18n="lbl_mode">Mode</span>
+        <section class="panel session-panel">
+          <div class="panel-head">
+            <h2 data-i18n="controls_title">Controls</h2>
+            <div class="session-run">
+              <button id="start-btn" class="btn btn-success" type="button">
+                <span class="ico" data-icon="play"></span><span data-i18n="btn_start">START</span>
+              </button>
+              <button id="stop-btn" class="btn btn-danger" type="button">
+                <span class="ico" data-icon="stop"></span><span data-i18n="btn_stop">STOP</span>
+              </button>
+            </div>
+          </div>
+          <div class="session-fields">
+            <label class="f-mode"><span data-i18n="lbl_mode">Mode</span>
               <select id="mode-select">
                 <option value="normal" data-i18n="opt_normal">Normal</option>
                 <option value="auto_room" data-i18n="opt_auto_room">Auto-Room</option>
                 <option value="relay" data-i18n="opt_relay">Relay (one at a time)</option>
               </select>
             </label>
-            <label><span data-i18n="lbl_delay">Delay (seconds)</span>
+            <label class="f-delay"><span data-i18n="lbl_delay">Delay (seconds)</span>
               <input id="delay-input" type="number" value="0" min="0" step="0.5">
             </label>
-          </div>
-          <div class="control-row">
-            <label class="grow"><span data-i18n="lbl_channel_ids">Channel IDs</span>
+            <label class="f-channels"><span data-i18n="lbl_channel_ids">Channel IDs</span>
               <input id="channel-ids" type="text" data-i18n-ph="ph_channel_ids" placeholder="e.g. 123456789 987654321">
             </label>
-            <label id="leader-wrap" class="hidden"><span data-i18n="lbl_leader">Leaders</span>
-              <input id="leader-count" type="number" value="5" min="1" style="width:90px">
+            <label id="leader-wrap" class="f-small hidden"><span data-i18n="lbl_leader">Leaders</span>
+              <input id="leader-count" type="number" value="5" min="1">
             </label>
-            <label id="relay-wrap" class="hidden"><span data-i18n="lbl_relay_kicked">Kicked</span>
+            <label id="relay-wrap" class="f-small hidden"><span data-i18n="lbl_relay_kicked">Kicked</span>
               <button id="relay-reset-btn" class="btn" type="button" data-i18n-title="title_relay_reset" title="Let kicked tokens join again"><span id="relay-kicked-count">0</span> · <span data-i18n="btn_relay_reset">Reset</span></button>
             </label>
           </div>
-          <div class="control-row">
-            <button id="start-btn" class="btn btn-success grow" type="button">
-              <span class="ico" data-icon="play"></span><span data-i18n="btn_start">START</span>
-            </button>
-            <button id="stop-btn" class="btn btn-danger grow" type="button">
-              <span class="ico" data-icon="stop"></span><span data-i18n="btn_stop">STOP</span>
-            </button>
-          </div>
-          <div class="bulk-grid">
-            <button class="btn" type="button" data-toggle-field="mute" data-toggle-value="true">
-              <span class="ico" data-icon="mic"></span><span data-i18n="btn_mute_all">Mute All</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="mute" data-toggle-value="false">
-              <span class="ico" data-icon="micOff"></span><span data-i18n="btn_unmute_all">Unmute All</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="deaf" data-toggle-value="true">
-              <span class="ico" data-icon="deaf"></span><span data-i18n="btn_deaf_all">Deaf All</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="deaf" data-toggle-value="false">
-              <span class="ico" data-icon="deafOff"></span><span data-i18n="btn_undeaf_all">Undeaf All</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="video" data-toggle-value="true">
-              <span class="ico" data-icon="cam"></span><span data-i18n="btn_cam_on">Cam On</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="video" data-toggle-value="false">
-              <span class="ico" data-icon="camOff"></span><span data-i18n="btn_cam_off">Cam Off</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="stream" data-toggle-value="true">
-              <span class="ico" data-icon="screen"></span><span data-i18n="btn_stream_on">Stream On</span>
-            </button>
-            <button class="btn" type="button" data-toggle-field="stream" data-toggle-value="false">
-              <span class="ico" data-icon="screenOff"></span><span data-i18n="btn_stream_off">Stream Off</span>
-            </button>
+          <div class="bulk-title">All bots</div>
+          <div class="bulk-pairs">
+            <div class="bulk-pair" role="group" aria-label="Microphone">
+              <button class="btn btn-sm" type="button" data-toggle-field="mute" data-toggle-value="true"><span class="ico" data-icon="mic"></span><span data-i18n="btn_mute_all">Mute All</span></button>
+              <button class="btn btn-sm" type="button" data-toggle-field="mute" data-toggle-value="false"><span class="ico" data-icon="micOff"></span><span data-i18n="btn_unmute_all">Unmute All</span></button>
+            </div>
+            <div class="bulk-pair" role="group" aria-label="Deafen">
+              <button class="btn btn-sm" type="button" data-toggle-field="deaf" data-toggle-value="true"><span class="ico" data-icon="deaf"></span><span data-i18n="btn_deaf_all">Deaf All</span></button>
+              <button class="btn btn-sm" type="button" data-toggle-field="deaf" data-toggle-value="false"><span class="ico" data-icon="deafOff"></span><span data-i18n="btn_undeaf_all">Undeaf All</span></button>
+            </div>
+            <div class="bulk-pair" role="group" aria-label="Camera">
+              <button class="btn btn-sm" type="button" data-toggle-field="video" data-toggle-value="true"><span class="ico" data-icon="cam"></span><span data-i18n="btn_cam_on">Cam On</span></button>
+              <button class="btn btn-sm" type="button" data-toggle-field="video" data-toggle-value="false"><span class="ico" data-icon="camOff"></span><span data-i18n="btn_cam_off">Cam Off</span></button>
+            </div>
+            <div class="bulk-pair" role="group" aria-label="Stream">
+              <button class="btn btn-sm" type="button" data-toggle-field="stream" data-toggle-value="true"><span class="ico" data-icon="screen"></span><span data-i18n="btn_stream_on">Stream On</span></button>
+              <button class="btn btn-sm" type="button" data-toggle-field="stream" data-toggle-value="false"><span class="ico" data-icon="screenOff"></span><span data-i18n="btn_stream_off">Stream Off</span></button>
+            </div>
           </div>
         </section>
 
@@ -1435,8 +1571,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 
           </div>
         </div>
-      </aside>
-    </main>
     </div>
 
     <div class="tab-panel" id="panel-messages" role="tabpanel" aria-labelledby="tab-messages" tabindex="0" hidden>
@@ -1640,6 +1774,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   var SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
   function svg(inner){ return SVG_OPEN + inner + '</svg>'; }
   var ICONS = {
+    tools: svg('<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>'),
     search: svg('<circle cx="11" cy="11" r="7"/><line x1="21" x2="16.65" y1="21" y2="16.65"/>'),
     skip: svg('<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>'),
     music: svg('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
@@ -1719,7 +1854,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       inbox_no_bots: 'No ready bots.', inbox_load_older: 'Load older messages', inbox_empty_chat: 'No messages yet.',
       ph_inbox_input: 'Write a message… (Enter to send, Shift+Enter for a new line)', inbox_group: 'Group', inbox_you: 'You',
       inbox_new_dm: 'New DM for {bot} from {who}', inbox_attachment: 'attachment', inbox_sticker: 'sticker', inbox_embed: 'embed',
-      tab_control: 'Dashboard', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings', tab_hotkeys: 'Hotkeys',
+      tab_control: 'Dashboard', tab_tools: 'Tools', tab_more: 'More', tab_tokens: 'Tokens', tab_log: 'Log', tab_settings: 'Settings', tab_hotkeys: 'Hotkeys',
       hotkeys_title: 'Hotkeys', hotkeys_subtitle: 'Work while this dashboard tab is focused. Saved in this browser.',
       hotkeys_hint: 'Click Change, then press the new key (with Ctrl / Alt / Shift / Cmd if you like). Esc cancels, Backspace removes the hotkey. Keys without Ctrl, Alt or Cmd are ignored while you type in a text box.',
       btn_hotkeys_reset: 'Reset to defaults', btn_hotkey_change: 'Change', btn_hotkey_cancel: 'Cancel', hotkey_none: 'Not set', hotkey_press: 'Press a key…',
@@ -2410,8 +2545,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       + '<div class="bot-token">' + esc(bot.token_masked) + '</div>'
       + '<div class="bot-details">'
       + '<span title="Ping">' + icon('activity') + esc(ping) + '</span>'
-      + '<span>' + icon('hash') + esc(bot.channel_name || '—') + '</span>'
-      + '<span>' + icon('server') + esc(bot.guild_name || '—') + '</span>'
+      + '<span title="' + esc(bot.channel_name || '') + '">' + icon('hash') + '<span class="t">' + esc(bot.channel_name || '—') + '</span></span>'
+      + '<span title="' + esc(bot.guild_name || '') + '">' + icon('server') + '<span class="t">' + esc(bot.guild_name || '—') + '</span></span>'
       + (bot.is_playing ? '<span class="playing">' + icon('volume') + esc(t('lbl_playing')) + '</span>' : '')
       + '</div></div></div>'
       + '<div class="bot-actions">'
@@ -3298,8 +3433,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   function focusAudioPanel(botId){
     audioTarget.value = botId;
     if (audioTarget.value !== botId) { audioTarget.value = ''; }
+    activateTab('tools');
     activateTool('sound');
-    $('audio-panel').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    $('audio-panel').scrollIntoView({behavior: 'smooth', block: 'start'});
     ttsText.focus({preventScroll: true});
   }
   function stopAudio(botId){
@@ -3854,10 +3990,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 
   /* ---------- Tabs ---------- */
   var TAB_STORAGE_KEY = 'mgl_active_tab';
-  var TAB_NAMES = ['control', 'messages', 'tokens', 'log', 'hotkeys', 'settings'];
+  var TAB_NAMES = ['control', 'tools', 'messages', 'tokens', 'log', 'hotkeys', 'settings'];
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.tab-btn'));
   var tabPanels = {
     control: $('panel-control'),
+    tools: $('panel-tools'),
     messages: $('panel-messages'),
     tokens: $('panel-tokens'),
     log: $('panel-log'),
@@ -3888,6 +4025,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     }
     if (token && !isTokenExpired(token)) { loadTokens(); }
   }
+  var currentTab = null;
   function activateTab(name){
     var active = TAB_NAMES.indexOf(name) !== -1 ? name : 'control';
     TAB_NAMES.forEach(function(tabName){
@@ -3901,6 +4039,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
       if (panel) { panel.hidden = !selected; }
     });
     try { localStorage.setItem(TAB_STORAGE_KEY, active); } catch (err) {}
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tab-link]'), function(link){
+      link.setAttribute('aria-current', link.getAttribute('data-tab-link') === active ? 'page' : 'false');
+    });
+    if (active !== currentTab) { window.scrollTo(0, 0); }
+    currentTab = active;
+    syncNavTools();
     if (active === 'log') { scrollLogToBottom(); }
     if (active === 'tokens') { ensureTokenPanelOpen(); }
     if (active === 'messages') { inboxOnShow(); }
@@ -3914,17 +4058,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     tabList.addEventListener('keydown', function(event){
       var keys = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
       if (keys.indexOf(event.key) === -1) { return; }
+      var navNames = TAB_NAMES.filter(function(n){ return tabButtonsByName[n]; });
       var focusedName = document.activeElement && document.activeElement.getAttribute('data-tab');
-      var current = TAB_NAMES.indexOf(focusedName);
+      var current = navNames.indexOf(focusedName);
       if (current === -1) { return; }
       var next = current;
-      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { next = (current + 1) % TAB_NAMES.length; }
-      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { next = (current - 1 + TAB_NAMES.length) % TAB_NAMES.length; }
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { next = (current + 1) % navNames.length; }
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { next = (current - 1 + navNames.length) % navNames.length; }
       else if (event.key === 'Home') { next = 0; }
-      else if (event.key === 'End') { next = TAB_NAMES.length - 1; }
+      else if (event.key === 'End') { next = navNames.length - 1; }
       event.preventDefault();
-      activateTab(TAB_NAMES[next]);
-      var btn = tabButtonsByName[TAB_NAMES[next]];
+      activateTab(navNames[next]);
+      var btn = tabButtonsByName[navNames[next]];
       if (btn) { btn.focus(); }
     });
   }
@@ -4265,6 +4410,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     var n = inboxTotalUnread();
     inboxTabBadge.textContent = n > 99 ? '99+' : n;
     inboxTabBadge.classList.toggle('hidden', n === 0);
+    var bottomBadge = $('bottom-inbox-badge');
+    if (bottomBadge) { bottomBadge.textContent = inboxTabBadge.textContent; bottomBadge.classList.toggle('hidden', n === 0); }
   }
   function renderInboxBots(bots){
     inbox.bots = bots.filter(function(bot){ return bot.id && bot.ready; });
@@ -4814,7 +4961,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 
   /* ---------- Tool dock ---------- */
   var TOOL_KEY = 'mgl_tool_tab';
-  var toolTabs = Array.prototype.slice.call(document.querySelectorAll('.tool-tab'));
+  var toolTabs = Array.prototype.slice.call(document.querySelectorAll('.tool-tab')), activeTool = 'session';
   function activateTool(name){
     var exists = toolTabs.some(function(btn){ return btn.getAttribute('data-tool') === name; });
     if (!exists) { name = 'session'; }
@@ -4824,9 +4971,22 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
     Array.prototype.forEach.call(document.querySelectorAll('[data-tool-pane]'), function(pane){
       pane.hidden = pane.getAttribute('data-tool-pane') !== name;
     });
-    var panes = document.querySelector('.tool-panes');
-    if (panes) { panes.scrollTop = 0; }
     try { localStorage.setItem(TOOL_KEY, name); } catch (e) {}
+    activeTool = name;
+    syncNavTools();
+    var tab = document.querySelector('.tool-tab[aria-selected="true"]');
+    if (tab && tab.parentNode.scrollWidth > tab.parentNode.clientWidth) {
+      tab.parentNode.scrollLeft = tab.offsetLeft - (tab.parentNode.clientWidth - tab.offsetWidth) / 2;
+    }
+  }
+  /* Sidebar tool links light up only while the Tools tab shows that tool. */
+  function syncNavTools(){
+    var onTools = currentTab === 'tools';
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-tool'), function(btn){
+      var on = onTools && btn.getAttribute('data-goto-tool') === activeTool;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-current', on ? 'page' : 'false');
+    });
   }
   toolTabs.forEach(function(btn){
     btn.addEventListener('click', function(){ activateTool(btn.getAttribute('data-tool')); });
@@ -4866,12 +5026,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
   tabButtons.forEach(function(btn){ btn.addEventListener('click', closeNav); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-goto-tool]'), function(btn){
     btn.addEventListener('click', function(){
-      activateTab('control');
+      activateTab('tools');
       activateTool(btn.getAttribute('data-goto-tool'));
       closeNav();
-      var dock = document.querySelector('.side-col');
-      if (dock && window.innerWidth <= 1180) { dock.scrollIntoView({behavior: 'smooth', block: 'start'}); }
     });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tab-link]'), function(btn){
+    btn.addEventListener('click', function(){ activateTab(btn.getAttribute('data-tab-link')); closeNav(); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-open-nav]'), function(btn){
+    btn.addEventListener('click', function(){ appEl.classList.add('nav-open'); $('nav-toggle').setAttribute('aria-expanded', 'true'); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-proxy-click]'), function(btn){
+    btn.addEventListener('click', function(){ var target = $(btn.getAttribute('data-proxy-click')); if (target && !target.disabled) { target.click(); } });
   });
   var THEME_KEY = 'chorus_theme', themeBtn = $('theme-toggle');
   function applyTheme(theme){
