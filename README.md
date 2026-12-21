@@ -108,7 +108,9 @@ Both interfaces share the same engine (`core/engine.py`), the same configuration
   </tr>
 </table>
 
-The dashboard has a sidebar for sections (Dashboard, Messages, Tokens, Log, Hotkeys, Settings) and quick jumps to tools (Session, Voice, Music, Soundboard, Voice AI), live sparklines on the stat cards, bot search and status filter, and a light/dark theme toggle (remembered per browser). On phones the sidebar folds into a menu button.
+The dashboard has a sidebar for sections (Dashboard, Messages, Tokens, Log, Hotkeys, Settings) and every tool (Session, Rename, Chat, Playback, Music, Soundboard, Voice AI), which open on their own Tools page. It also has live sparklines on the stat cards, bot search and status filter, quick START/STOP above the bot list, and a light/dark theme toggle (remembered per browser). On phones a bottom tab bar (Bots · Tools · Messages · Tokens · More) replaces the sidebar.
+
+**Discord Rich Presence (optional).** Settings → *Discord profile* shows the dashboard on **your own** Discord profile as "Playing *&lt;app name&gt;*" with live bot counts (e.g. `3/4 bots online` · `2 in voice · Normal`) and time running. Create an application at [discord.com/developers/applications](https://discord.com/developers/applications) (its name is what shows after "Playing"), paste its Application ID, and turn the switch on. It talks to the Discord desktop app over its local socket, so it only works when the dashboard runs on the same computer as Discord, not in Docker or on a VPS. Optional `DISCORD_RPC_IMAGE` in `.env` sets the big picture (an Art Asset key from the app or an `https://` image URL).
 
 <sub>Screenshots use demo data, not real accounts.</sub>
 

@@ -92,6 +92,9 @@ class AppConfig:
     tokens_file: str = "tokens.txt"
     auto_filter_tokens: bool = True
     auto_start_bots: bool = False
+    discord_rpc: bool = False
+    discord_rpc_client_id: str = ""
+    discord_rpc_image: str = ""
 
     def __post_init__(self) -> None:
         """Load environment values after constructing the configuration."""
@@ -110,6 +113,9 @@ class AppConfig:
         self.tokens_file = os.getenv("TOKENS_FILE", "tokens.txt")
         self.auto_filter_tokens = _env_bool("AUTO_FILTER_TOKENS", True)
         self.auto_start_bots = _env_bool("AUTO_START_BOTS", False)
+        self.discord_rpc = _env_bool("DISCORD_RPC", False)
+        self.discord_rpc_client_id = os.getenv("DISCORD_RPC_CLIENT_ID", "").strip()
+        self.discord_rpc_image = os.getenv("DISCORD_RPC_IMAGE", "").strip()
 
 
 def load_start_state() -> dict | None:
